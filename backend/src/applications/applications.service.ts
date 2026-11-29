@@ -219,7 +219,10 @@ export class ApplicationsService {
       throw new BadRequestException('Đơn ứng tuyển này đã được rút trước đó');
     }
 
-    if (isTerminalStatus(currentStatus) || !canTransition(currentStatus, ApplicationStatus.WITHDRAWN)) {
+    if (
+      isTerminalStatus(currentStatus) ||
+      !canTransition(currentStatus, ApplicationStatus.WITHDRAWN)
+    ) {
       throw new BadRequestException(
         `Không thể rút đơn ứng tuyển khi đã ở trạng thái kết thúc (${currentStatus})`,
       );

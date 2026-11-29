@@ -1,10 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Put,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Body, Controller, Get, Put, UnauthorizedException } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Auth } from '../auth/decorators/auth.decorator';

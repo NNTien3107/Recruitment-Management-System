@@ -18,9 +18,9 @@ describe('LocalStorageService', () => {
         {
           provide: LocalStorageService,
           useValue: new LocalStorageService({
-            get: (key: string, defaultValue?: any) => {
-              if (key === 'STORAGE_DIR') return testUploadDir;
-              return defaultValue;
+            get: <T = unknown>(key: string, defaultValue?: T): T => {
+              if (key === 'STORAGE_DIR') return testUploadDir as T;
+              return defaultValue as T;
             },
           }),
         },

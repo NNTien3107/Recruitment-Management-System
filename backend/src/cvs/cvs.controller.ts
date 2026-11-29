@@ -87,10 +87,7 @@ export class CvsController {
   @Get(':id')
   @Auth(Role.CANDIDATE)
   @ApiOperation({ summary: 'Xem chi tiết thông tin một CV' })
-  async findOne(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: AuthUser | undefined,
-  ) {
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser | undefined) {
     const candidateId = this.getCandidateId(user);
     return this.cvsService.findOne(id, candidateId);
   }
@@ -146,10 +143,7 @@ export class CvsController {
   @Delete(':id')
   @Auth(Role.CANDIDATE)
   @ApiOperation({ summary: 'Xóa CV khỏi hệ thống và ổ đĩa (UC08)' })
-  async delete(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: AuthUser | undefined,
-  ) {
+  async delete(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser | undefined) {
     const candidateId = this.getCandidateId(user);
     return this.cvsService.delete(id, candidateId);
   }
