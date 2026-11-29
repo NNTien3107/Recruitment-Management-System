@@ -1,4 +1,3 @@
-
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { JobLevel, JobStatus, JobType } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
@@ -25,9 +24,7 @@ export class QueryJobsDto extends PaginationQueryDto {
   @ApiPropertyOptional({
     description: 'Từ khóa tìm kiếm theo tiêu đề hoặc mô tả công việc',
   })
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   @IsString()
   @MaxLength(100)
@@ -63,9 +60,7 @@ export class QueryJobsDto extends PaginationQueryDto {
     description: 'Lọc theo địa điểm làm việc',
     example: 'Hà Nội',
   })
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   @IsString()
   location?: string;
