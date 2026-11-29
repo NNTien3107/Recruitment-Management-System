@@ -7,7 +7,6 @@ import { ApplicationsService } from './applications.service';
 
 describe('ApplicationsController', () => {
   let controller: ApplicationsController;
-  let service: ApplicationsService;
 
   const mockApplicationsService = {
     apply: jest.fn(),
@@ -35,7 +34,6 @@ describe('ApplicationsController', () => {
       .compile();
 
     controller = module.get<ApplicationsController>(ApplicationsController);
-    service = module.get<ApplicationsService>(ApplicationsService);
   });
 
   describe('withdraw (UC11 - FR-13)', () => {
@@ -49,7 +47,7 @@ describe('ApplicationsController', () => {
         reason: 'Đã nhận việc khác',
       });
 
-      expect(service.withdraw).toHaveBeenCalledWith('app-1', 'cand-1', {
+      expect(mockApplicationsService.withdraw).toHaveBeenCalledWith('app-1', 'cand-1', {
         reason: 'Đã nhận việc khác',
       });
       expect(result.status).toBe('WITHDRAWN');
@@ -63,7 +61,7 @@ describe('ApplicationsController', () => {
 
       const result = await controller.withdrawPatch('app-1', 'cand-1');
 
-      expect(service.withdraw).toHaveBeenCalledWith('app-1', 'cand-1', undefined);
+      expect(mockApplicationsService.withdraw).toHaveBeenCalledWith('app-1', 'cand-1', undefined);
       expect(result.status).toBe('WITHDRAWN');
     });
 
@@ -76,7 +74,7 @@ describe('ApplicationsController', () => {
         UnauthorizedException,
       );
 
-      expect(service.withdraw).not.toHaveBeenCalled();
+      expect(mockApplicationsService.withdraw).not.toHaveBeenCalled();
     });
   });
 });
