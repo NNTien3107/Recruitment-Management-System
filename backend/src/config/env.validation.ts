@@ -27,6 +27,7 @@ const envSchema = z
     SMTP_USER: z.string().min(1).optional(),
     SMTP_PASS: z.string().min(1).optional(),
     SMTP_FROM: z.email().optional(),
+    STORAGE_DIR: z.string().default('uploads'),
   })
   .superRefine((config, ctx) => {
     if (config.SMTP_HOST && !config.SMTP_FROM) {
