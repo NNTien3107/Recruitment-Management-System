@@ -7,13 +7,15 @@ import { RegisterPage } from '../features/auth/RegisterPage';
 import { CandidateNotificationsPage } from '../features/notifications/CandidateNotificationsPage';
 import { RecruiterDashboardPage } from '../features/recruiter/RecruiterDashboardPage';
 import { MainLayout } from '../layouts/MainLayout';
+import { ApplicationHistoryPage } from '../pages/candidate/ApplicationHistoryPage';
+import { CvsPage } from '../pages/candidate/CvsPage';
+import { ProfilePage } from '../pages/candidate/ProfilePage';
 import { AdminPage } from '../pages/AdminPage';
 import { CompanyDetailPage } from '../pages/CompanyDetailPage';
 import { ForbiddenPage } from '../pages/ForbiddenPage';
 import { JobDetailPage } from '../pages/JobDetailPage';
 import { JobsSearchPage } from '../pages/JobsSearchPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
-import { PlaceholderPage } from '../pages/PlaceholderPage';
 import { RecruiterCompanyPage } from '../pages/RecruiterCompanyPage';
 import { RecruiterJobsPage } from '../pages/RecruiterJobsPage';
 import { UiDemoPage } from '../pages/UiDemoPage';
@@ -42,7 +44,10 @@ export const router = createBrowserRouter([
       {
         element: <ProtectedRoute roles={['CANDIDATE']} />,
         children: [
-          { path: 'candidate', element: <PlaceholderPage title="Khu vực ứng viên" /> },
+          { path: 'candidate', element: <ApplicationHistoryPage /> },
+          { path: 'candidate/applications', element: <ApplicationHistoryPage /> },
+          { path: 'candidate/profile', element: <ProfilePage /> },
+          { path: 'candidate/cvs', element: <CvsPage /> },
           { path: 'candidate/notifications', element: <CandidateNotificationsPage /> },
         ],
       },
