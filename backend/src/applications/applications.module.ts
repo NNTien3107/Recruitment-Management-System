@@ -10,4 +10,4 @@ import { NotificationsModule } from '../notifications/notifications.module';
   providers: [ApplicationsService],
   exports: [ApplicationsService],
 })
-export class ApplicationsModule { }
+export class ApplicationsModule {}
