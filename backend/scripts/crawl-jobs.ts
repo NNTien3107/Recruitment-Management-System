@@ -1,11 +1,10 @@
-import * as fs from 'fs';
-import * as path from 'path';
+import { JobLevel, JobStatus, JobType, PrismaClient, Role } from '@prisma/client';
+import * as argon2 from 'argon2';
+import { createHash } from 'crypto';
 
-type JobType = 'FULL_TIME' | 'PART_TIME' | 'INTERNSHIP' | 'CONTRACT' | 'REMOTE';
-type JobLevel = 'INTERN' | 'FRESHER' | 'JUNIOR' | 'MIDDLE' | 'SENIOR' | 'LEAD' | 'MANAGER';
-type JobStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'CLOSED';
+const prisma = new PrismaClient();
 
-export interface CrawledCompany {
+interface CrawledCompany {
   externalId: string;
   name: string;
   description: string | null;
@@ -14,10 +13,10 @@ export interface CrawledCompany {
   address: string | null;
   industry: string | null;
   size: string | null;
-  source: string;
 }
 
-export interface CrawledJob {
+interface CrawledJob {
+  id: string;
   externalId: string;
   companyExternalId: string;
   companyName: string;
@@ -29,14 +28,10 @@ export interface CrawledJob {
   skills: string[];
   salaryMin: number | null;
   salaryMax: number | null;
-  salaryRaw: string;
   jobType: JobType;
   level: JobLevel;
-  status: JobStatus;
-  deadline: string | null;
-  createdAt: string;
-  source: string;
-  sourceUrl: string;
+  deadline: Date | null;
+  createdAt: Date;
 }
 
 interface VnwSkill {
@@ -123,6 +118,22 @@ const IT_SEARCH_QUERIES = [
 
 const USD_TO_VND = 25000;
 
+/**
+ * Sinh UUID tất định (Deterministic UUID) từ mã định danh gốc (vd: "vnw-job-2131687").
+ * Giúp cùng 1 tin trên VietnamWorks luôn ánh xạ ra đúng 1 UUID duy nhất trong PostgreSQL,
+ * chống trùng lặp tuyệt đối khi chạy crawl nhiều lần.
+ */
+function deterministicUuid(seed: string): string {
+  const hex = createHash('sha256').update(seed).digest('hex');
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `4${hex.slice(13, 16)}`,
+    `a${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join('-');
+}
+
 function stripHtml(raw?: string | null): string {
   if (!raw) return '';
   return raw
@@ -177,26 +188,26 @@ function mapCompanySize(item: VnwJobItem): string | null {
 function mapJobType(item: VnwJobItem): JobType {
   const titleLower = (item.jobTitle || '').toLowerCase();
   if (titleLower.includes('intern') || titleLower.includes('thực tập')) {
-    return 'INTERNSHIP';
+    return JobType.INTERNSHIP;
   }
   if (titleLower.includes('remote') || titleLower.includes('từ xa')) {
-    return 'REMOTE';
+    return JobType.REMOTE;
   }
   if (
     titleLower.includes('part-time') ||
     titleLower.includes('part time') ||
     item.typeWorkingId === 2
   ) {
-    return 'PART_TIME';
+    return JobType.PART_TIME;
   }
   if (
     titleLower.includes('contract') ||
     titleLower.includes('freelance') ||
     item.typeWorkingId === 3
   ) {
-    return 'CONTRACT';
+    return JobType.CONTRACT;
   }
-  return 'FULL_TIME';
+  return JobType.FULL_TIME;
 }
 
 function mapJobLevel(item: VnwJobItem): JobLevel {
@@ -208,7 +219,7 @@ function mapJobLevel(item: VnwJobItem): JobLevel {
     titleLower.includes('thực tập') ||
     levelLower.includes('intern')
   ) {
-    return 'INTERN';
+    return JobLevel.INTERN;
   }
   if (
     titleLower.includes('manager') ||
@@ -219,7 +230,7 @@ function mapJobLevel(item: VnwJobItem): JobLevel {
     levelLower.includes('director') ||
     levelLower.includes('quản lý')
   ) {
-    return 'MANAGER';
+    return JobLevel.MANAGER;
   }
   if (
     titleLower.includes('lead') ||
@@ -227,49 +238,43 @@ function mapJobLevel(item: VnwJobItem): JobLevel {
     titleLower.includes('architect') ||
     titleLower.includes('trưởng nhóm')
   ) {
-    return 'LEAD';
+    return JobLevel.LEAD;
   }
   if (
     titleLower.includes('senior') ||
     titleLower.includes('sr.') ||
     (item.yearsOfExperience ?? 0) >= 4
   ) {
-    return 'SENIOR';
+    return JobLevel.SENIOR;
   }
   if (
     titleLower.includes('middle') ||
     titleLower.includes('mid') ||
     (item.yearsOfExperience ?? 0) >= 2
   ) {
-    return 'MIDDLE';
+    return JobLevel.MIDDLE;
   }
   if (
     titleLower.includes('fresher') ||
     levelLower.includes('fresher') ||
     levelLower.includes('mới tốt nghiệp')
   ) {
-    return 'FRESHER';
+    return JobLevel.FRESHER;
   }
-  return 'JUNIOR';
+  return JobLevel.JUNIOR;
 }
 
-function normalizeSalary(item: VnwJobItem): {
-  min: number | null;
-  max: number | null;
-  raw: string;
-} {
-  const raw = item.prettySalary?.trim() || 'Thỏa thuận';
+function normalizeSalary(item: VnwJobItem): { min: number | null; max: number | null } {
   const currency = (item.salaryCurrency || 'VND').toUpperCase();
   const rawMin = item.salaryMin ?? 0;
   const rawMax = item.salaryMax ?? 0;
 
   if (rawMin <= 0 && rawMax <= 0) {
-    return { min: null, max: null, raw };
+    return { min: null, max: null };
   }
 
   const toVnd = (val: number): number | null => {
     if (val <= 0) return null;
-    // Nếu tiền tệ là USD hoặc giá trị nhỏ (< 50.000) thì quy đổi sang VND
     if (currency === 'USD' || val < 50000) {
       return Math.round(val * USD_TO_VND);
     }
@@ -284,7 +289,7 @@ function normalizeSalary(item: VnwJobItem): {
     max = tmp;
   }
 
-  return { min, max, raw };
+  return { min, max };
 }
 
 function extractSkills(item: VnwJobItem): string[] {
@@ -297,7 +302,6 @@ function extractSkills(item: VnwJobItem): string[] {
     return unique.slice(0, 10);
   }
 
-  // Fallback suy luận kỹ năng từ tiêu đề nếu tin không gắn tag sẵn
   const text = `${item.jobTitle} ${item.jobRequirement || ''}`.toLowerCase();
   const knownSkills = [
     'NodeJS',
@@ -377,11 +381,17 @@ async function fetchVietnamWorksPage(
 async function main() {
   const limitArg = process.argv.find((arg) => arg.startsWith('--limit='));
   const targetLimit = limitArg ? Math.max(1, Number(limitArg.split('=')[1]) || 100) : 100;
+  const shouldClean = process.argv.includes('--clean');
 
-  console.log(`🌐 Bắt đầu crawl khoảng ${targetLimit} tin tuyển dụng IT thật từ VietnamWorks...`);
+  console.log(
+    `🌐 Bắt đầu crawl trực tiếp khoảng ${targetLimit} tin tuyển dụng IT thật từ VietnamWorks vào PostgreSQL...`,
+  );
 
+  // Tầng 1: Khử trùng lặp ngay trong bộ nhớ (In-Memory Deduplication)
   const companiesMap = new Map<string, CrawledCompany>();
+  const companyNameSet = new Map<string, string>(); // normalizedName -> externalId
   const jobsMap = new Map<string, CrawledJob>();
+  const jobKeySet = new Set<string>(); // `${companyExternalId}::${titleLower}`
 
   for (const query of IT_SEARCH_QUERIES) {
     if (jobsMap.size >= targetLimit) break;
@@ -397,7 +407,6 @@ async function main() {
           if (jobsMap.size >= targetLimit) break;
           if (!item.jobId || !item.jobTitle || !item.companyName) continue;
 
-          // Chỉ lấy các tin thuộc nhóm ngành CNTT / Phần mềm (parentId = 5) hoặc có từ khóa kỹ thuật
           const isItFunction = item.jobFunction?.parentId === 5;
           const hasTechSkills = (item.skills?.length ?? 0) > 0;
           if (!isItFunction && !hasTechSkills) continue;
@@ -405,7 +414,17 @@ async function main() {
           const jobExternalId = `vnw-job-${item.jobId}`;
           if (jobsMap.has(jobExternalId)) continue;
 
-          const companyExternalId = `vnw-company-${item.companyId || item.companyName.toLowerCase().replace(/\s+/g, '-')}`;
+          const cleanCompanyName = item.companyName.trim();
+          const normalizedCompanyName = cleanCompanyName.toLowerCase();
+
+          // Khử trùng công ty theo cả companyId lẫn tên công ty chuẩn hóa
+          const rawCompanyExtId = `vnw-company-${item.companyId || normalizedCompanyName.replace(/[^a-z0-9]+/g, '-')}`;
+          const companyExternalId = companyNameSet.get(normalizedCompanyName) ?? rawCompanyExtId;
+
+          const cleanTitle = item.jobTitle.trim();
+          const compositeJobKey = `${companyExternalId}::${cleanTitle.toLowerCase()}`;
+          if (jobKeySet.has(compositeJobKey)) continue;
+
           const firstLoc = item.workingLocations?.[0];
           const city = (firstLoc?.cityNameVI || firstLoc?.cityName || 'Hà Nội').trim();
           const address = (firstLoc?.address || item.address || city).trim();
@@ -418,53 +437,48 @@ async function main() {
           if (!companiesMap.has(companyExternalId)) {
             companiesMap.set(companyExternalId, {
               externalId: companyExternalId,
-              name: item.companyName.trim(),
+              name: cleanCompanyName,
               description: cleanCompanyDesc,
               website: extractWebsite(cleanCompanyDesc, item.companyUrl),
               logoUrl: item.companyLogo?.trim() || null,
               address: address || null,
               industry,
               size: mapCompanySize(item),
-              source: 'VietnamWorks',
             });
+            companyNameSet.set(normalizedCompanyName, companyExternalId);
           }
 
-          const description =
-            stripHtml(item.jobDescription) ||
-            `Tuyển dụng vị trí ${item.jobTitle.trim()} tại ${item.companyName.trim()}.`;
-          const requirements = stripHtml(item.jobRequirement) || null;
-          const benefits = formatBenefits(item.benefits);
           const salary = normalizeSalary(item);
 
           jobsMap.set(jobExternalId, {
+            id: deterministicUuid(jobExternalId),
             externalId: jobExternalId,
             companyExternalId,
-            companyName: item.companyName.trim(),
-            title: item.jobTitle.trim(),
-            description,
-            requirements,
-            benefits,
+            companyName: cleanCompanyName,
+            title: cleanTitle,
+            description:
+              stripHtml(item.jobDescription) ||
+              `Tuyển dụng vị trí ${cleanTitle} tại ${cleanCompanyName}.`,
+            requirements: stripHtml(item.jobRequirement) || null,
+            benefits: formatBenefits(item.benefits),
             location: city,
             skills: extractSkills(item),
             salaryMin: salary.min,
             salaryMax: salary.max,
-            salaryRaw: salary.raw,
             jobType: mapJobType(item),
             level: mapJobLevel(item),
-            status: 'APPROVED',
-            deadline: item.expiredOn ? new Date(item.expiredOn).toISOString() : null,
+            deadline: item.expiredOn ? new Date(item.expiredOn) : null,
             createdAt: item.approvedOn
-              ? new Date(item.approvedOn).toISOString()
+              ? new Date(item.approvedOn)
               : item.createdOn
-                ? new Date(item.createdOn).toISOString()
-                : new Date().toISOString(),
-            source: 'VietnamWorks',
-            sourceUrl: item.jobUrl || 'https://www.vietnamworks.com',
+                ? new Date(item.createdOn)
+                : new Date(),
           });
+          jobKeySet.add(compositeJobKey);
         }
 
         console.log(
-          `  ✔ Từ khóa "${query}" (trang ${page + 1}): đã thu thập ${jobsMap.size}/${targetLimit} tin (${companiesMap.size} công ty)...`,
+          `  ✔ Từ khóa "${query}" (trang ${page + 1}): thu thập ${jobsMap.size}/${targetLimit} tin (${companiesMap.size} công ty)...`,
         );
       } catch (err) {
         console.warn(
@@ -475,21 +489,200 @@ async function main() {
     }
   }
 
-  const outDir = path.resolve(__dirname, '../../data');
-  fs.mkdirSync(outDir, { recursive: true });
+  if (shouldClean) {
+    console.log('🧹 Đang xóa dữ liệu tin tuyển dụng và công ty cũ (--clean)...');
+    await prisma.job.deleteMany({});
+    await prisma.company.deleteMany({});
+  }
 
-  const companies = Array.from(companiesMap.values());
-  const jobs = Array.from(jobsMap.values());
+  const passwordHash = await argon2.hash('Password123!');
 
-  const companiesPath = path.join(outDir, 'companies.json');
-  const jobsPath = path.join(outDir, 'jobs.json');
+  // Đảm bảo tài khoản Admin và Candidate mặc định luôn tồn tại
+  await prisma.user.upsert({
+    where: { email: 'admin@rms.local' },
+    update: {},
+    create: {
+      email: 'admin@rms.local',
+      passwordHash,
+      fullName: 'Quản trị viên Hệ thống',
+      role: Role.ADMIN,
+    },
+  });
 
-  fs.writeFileSync(companiesPath, JSON.stringify(companies, null, 2), 'utf-8');
-  fs.writeFileSync(jobsPath, JSON.stringify(jobs, null, 2), 'utf-8');
+  await prisma.user.upsert({
+    where: { email: 'candidate@rms.local' },
+    update: {},
+    create: {
+      email: 'candidate@rms.local',
+      passwordHash,
+      fullName: 'Nguyễn Văn Ứng Viên',
+      role: Role.CANDIDATE,
+    },
+  });
 
-  console.log('\n🎉 Hoàn tất crawl dữ liệu thật!');
-  console.log(`📁 Số lượng công ty: ${companies.length} -> ${companiesPath}`);
-  console.log(`📁 Số lượng tin tuyển dụng IT: ${jobs.length} -> ${jobsPath}`);
+  // Tầng 2: Khử trùng lặp Công ty trong Database (đối chiếu theo tên công ty hoặc upsert theo ownerId)
+  console.log('🏢 Đang đồng bộ danh sách Công ty vào Database...');
+  const existingCompanies = await prisma.company.findMany({
+    select: { id: true, name: true },
+  });
+  const dbCompanyByName = new Map<string, string>(
+    existingCompanies.map((c) => [c.name.trim().toLowerCase(), c.id]),
+  );
+  const externalToDbCompanyId = new Map<string, string>();
+  let newCompaniesCount = 0;
+  let updatedCompaniesCount = 0;
+
+  for (const c of companiesMap.values()) {
+    const normalizedName = c.name.toLowerCase();
+    const existingCompanyId = dbCompanyByName.get(normalizedName);
+
+    if (existingCompanyId) {
+      await prisma.company.update({
+        where: { id: existingCompanyId },
+        data: {
+          description: c.description ?? undefined,
+          website: c.website ?? undefined,
+          logoUrl: c.logoUrl ?? undefined,
+          address: c.address ?? undefined,
+          industry: c.industry ?? undefined,
+          size: c.size ?? undefined,
+        },
+      });
+      externalToDbCompanyId.set(c.externalId, existingCompanyId);
+      updatedCompaniesCount++;
+      continue;
+    }
+
+    const safeSlug = c.externalId.toLowerCase().replace(/[^a-z0-9-]/g, '');
+    const email = `hr.${safeSlug}@rms.local`;
+
+    const recruiter = await prisma.user.upsert({
+      where: { email },
+      update: { fullName: `HR - ${c.name}`.slice(0, 100) },
+      create: {
+        email,
+        passwordHash,
+        fullName: `HR - ${c.name}`.slice(0, 100),
+        role: Role.RECRUITER,
+      },
+    });
+
+    const upsertedCompany = await prisma.company.upsert({
+      where: { ownerId: recruiter.id },
+      update: {
+        name: c.name,
+        description: c.description,
+        website: c.website,
+        logoUrl: c.logoUrl,
+        address: c.address,
+        industry: c.industry,
+        size: c.size,
+      },
+      create: {
+        ownerId: recruiter.id,
+        name: c.name,
+        description: c.description,
+        website: c.website,
+        logoUrl: c.logoUrl,
+        address: c.address,
+        industry: c.industry,
+        size: c.size,
+      },
+    });
+
+    dbCompanyByName.set(normalizedName, upsertedCompany.id);
+    externalToDbCompanyId.set(c.externalId, upsertedCompany.id);
+    newCompaniesCount++;
+  }
+
+  // Tầng 3: Khử trùng lặp Tin tuyển dụng trong Database (theo deterministic UUID hoặc cặp (companyId, title))
+  console.log('💼 Đang đồng bộ danh sách Tin tuyển dụng IT vào Database...');
+  const existingJobs = await prisma.job.findMany({
+    select: { id: true, companyId: true, title: true },
+  });
+  const dbJobById = new Set<string>(existingJobs.map((j) => j.id));
+  const dbJobByCompanyAndTitle = new Map<string, string>(
+    existingJobs.map((j) => [`${j.companyId}::${j.title.trim().toLowerCase()}`, j.id]),
+  );
+
+  let createdJobsCount = 0;
+  let updatedJobsCount = 0;
+  const jobsArray = Array.from(jobsMap.values());
+
+  for (let i = 0; i < jobsArray.length; i++) {
+    const j = jobsArray[i];
+    const companyId = externalToDbCompanyId.get(j.companyExternalId);
+    if (!companyId) continue;
+
+    const compositeKey = `${companyId}::${j.title.toLowerCase()}`;
+    const matchedJobId = dbJobById.has(j.id) ? j.id : dbJobByCompanyAndTitle.get(compositeKey);
+
+    if (matchedJobId) {
+      // Tin đã tồn tại -> cập nhật thông tin mới nhất, giữ nguyên status hiện tại trong DB
+      await prisma.job.update({
+        where: { id: matchedJobId },
+        data: {
+          description: j.description,
+          requirements: j.requirements,
+          benefits: j.benefits,
+          location: j.location,
+          skills: j.skills,
+          salaryMin: j.salaryMin,
+          salaryMax: j.salaryMax,
+          jobType: j.jobType,
+          level: j.level,
+          deadline: j.deadline,
+        },
+      });
+      updatedJobsCount++;
+    } else {
+      // Tin mới hoàn toàn -> thêm mới (90% APPROVED, 10% PENDING để test duyệt tin)
+      const initialStatus = i % 10 === 9 ? JobStatus.PENDING : JobStatus.APPROVED;
+      await prisma.job.create({
+        data: {
+          id: j.id,
+          companyId,
+          title: j.title,
+          description: j.description,
+          requirements: j.requirements,
+          benefits: j.benefits,
+          location: j.location,
+          skills: j.skills,
+          salaryMin: j.salaryMin,
+          salaryMax: j.salaryMax,
+          jobType: j.jobType,
+          level: j.level,
+          status: initialStatus,
+          approvedAt: initialStatus === JobStatus.APPROVED ? j.createdAt : null,
+          deadline: j.deadline,
+          createdAt: j.createdAt,
+        },
+      });
+      dbJobById.add(j.id);
+      dbJobByCompanyAndTitle.set(compositeKey, j.id);
+      createdJobsCount++;
+    }
+  }
+
+  const [totalCompanies, totalJobs] = await Promise.all([
+    prisma.company.count(),
+    prisma.job.count(),
+  ]);
+
+  console.log('\n🎉 Hoàn tất crawl và đồng bộ trực tiếp vào PostgreSQL!');
+  console.log(
+    `  • Công ty: +${newCompaniesCount} tạo mới, ↻ ${updatedCompaniesCount} cập nhật (Tổng trong DB: ${totalCompanies})`,
+  );
+  console.log(
+    `  • Tin tuyển dụng: +${createdJobsCount} tạo mới, ↻ ${updatedJobsCount} cập nhật chống trùng (Tổng trong DB: ${totalJobs})`,
+  );
 }
 
-void main();
+main()
+  .catch((err) => {
+    console.error('❌ Lỗi khi crawl dữ liệu:', err);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });
