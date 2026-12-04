@@ -7,6 +7,10 @@ import * as path from 'path';
 import { LocalStorageService } from './local-storage.service';
 import { StorageService } from './storage.interface';
 
+jest.mock('@nestjs/config', () => ({
+  ConfigService: class ConfigService {},
+}));
+
 describe('LocalStorageService', () => {
   let service: LocalStorageService;
   let testUploadDir: string;

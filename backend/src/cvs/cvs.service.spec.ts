@@ -5,6 +5,10 @@ import { StorageService } from '../common/storage';
 import { PrismaService } from '../prisma/prisma.service';
 import { CvsService } from './cvs.service';
 
+jest.mock('@nestjs/config', () => ({
+  ConfigService: class ConfigService {},
+}));
+
 type UploadFile = Parameters<CvsService['upload']>[1];
 
 type AsyncMock = jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;

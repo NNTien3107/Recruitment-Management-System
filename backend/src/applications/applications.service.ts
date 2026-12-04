@@ -346,13 +346,11 @@ export class ApplicationsService {
       return app;
     });
 
-    // Bắn sự kiện thông báo (Thành viên Thành sẽ nhận sự kiện này để gửi email)
+    // Bắn sự kiện thông báo (NotificationService lưu thông báo in-app và gửi email qua worker)
     await this.notificationService.notify(application.candidateId, 'APPLICATION_STATUS_CHANGED', {
-      applicationId,
       jobTitle: updatedApplication.job.title,
-      fromStatus: currentStatus,
-      toStatus: newStatus,
-      note: dto.note,
+      previousStatus: currentStatus,
+      status: newStatus,
     });
 
     return updatedApplication;

@@ -5,6 +5,10 @@ import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplicationsService } from './applications.service';
 
+jest.mock('@nestjs/config', () => ({
+  ConfigService: class ConfigService {},
+}));
+
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unnecessary-type-assertion */
 describe('ApplicationsService', () => {
   let service: ApplicationsService;
@@ -211,8 +215,8 @@ describe('ApplicationsService', () => {
         'cand-1',
         'APPLICATION_STATUS_CHANGED',
         expect.objectContaining({
-          fromStatus: 'APPLIED',
-          toStatus: 'REVIEWING',
+          previousStatus: 'APPLIED',
+          status: 'REVIEWING',
         }),
       );
 

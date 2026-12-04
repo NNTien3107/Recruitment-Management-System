@@ -13,6 +13,8 @@ enum Role {
   ADMIN
 }
 
+// ===================== Company & Jobs (Nam) =====================
+
 enum JobStatus {
   DRAFT
   PENDING
@@ -65,6 +67,7 @@ model User {
   cvs               Cv[]
   applications      Application[] @relation("CandidateApplications")
   statusChanges     ApplicationStatusHistory[]
+  notifications     Notification[]
 
   @@map("users")
 }
@@ -206,4 +209,28 @@ model RefreshToken {
   @@index([userId])
   @@index([familyId])
   @@map("refresh_tokens")
+}
+
+enum NotificationType {
+  APPLICATION_STATUS_CHANGED
+  INTERVIEW_SCHEDULED
+  INTERVIEW_RESCHEDULED
+  INTERVIEW_CANCELLED
+}
+
+model Notification {
+  id                 String           @id @default(uuid())
+  userId             String
+  type               NotificationType
+  payload            Json
+  createdAt          DateTime         @default(now())
+  emailAttempts      Int              @default(0)
+  emailNextAttemptAt DateTime?        @default(now())
+  emailSentAt        DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([emailNextAttemptAt])
+  @@map("notifications")
 }
