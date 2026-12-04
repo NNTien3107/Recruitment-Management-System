@@ -16,7 +16,7 @@ export function PlaceholderPage({ title }: { title: string }) {
   return (
     <div>
       <h1 className="text-2xl font-semibold">{title}</h1>
-      <p className="mt-2 text-gray-600">Trang tạm, module tương ứng sẽ thay thế.</p>
+      <p className="mt-2 text-slate-600">Tính năng đang được phát triển và sẽ sớm ra mắt.</p>
 
       <div className="mt-6 rounded border border-dashed border-gray-300 p-4 text-sm">
         <p className="mb-2 font-medium">Khu vực kiểm thử xác thực (xóa sau)</p>

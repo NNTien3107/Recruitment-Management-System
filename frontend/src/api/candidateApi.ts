@@ -1,4 +1,5 @@
-import { apiClient } from './apiClient';
+import { api } from '../lib/api';
+import type { ApiResponse } from '../lib/types';
 
 export interface ExperienceItem {
   company: string;
@@ -50,12 +51,12 @@ export interface UpdateProfileDto {
 
 export const candidateApi = {
   async getProfile(): Promise<CandidateProfileResponse> {
-    const res = await apiClient.get('/candidate/profile');
+    const res = await api.get<ApiResponse<CandidateProfileResponse>>('/candidate/profile');
     return res.data.data;
   },
 
   async updateProfile(dto: UpdateProfileDto): Promise<CandidateProfileResponse> {
-    const res = await apiClient.put('/candidate/profile', dto);
+    const res = await api.put<ApiResponse<CandidateProfileResponse>>('/candidate/profile', dto);
     return res.data.data;
   },
 };

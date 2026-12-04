@@ -5,8 +5,8 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -19,15 +19,20 @@ import {
   UploadFileOptions,
 } from './storage.interface';
 
+export interface StorageConfigProvider {
+  get<T = any>(key: string, defaultValue?: T): T;
+}
+
 @Injectable()
 export class LocalStorageService extends StorageService implements OnModuleInit {
   private readonly logger = new Logger(LocalStorageService.name);
   private readonly baseUploadDir: string;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(@Optional() private readonly configService?: StorageConfigProvider) {
     super();
     // Đọc đường dẫn từ biến môi trường STORAGE_DIR, mặc định là thư mục 'uploads' tại thư mục gốc backend
-    const configuredDir = this.configService.get<string>('STORAGE_DIR', 'uploads');
+    const configuredDir =
+      this.configService?.get?.<string>('STORAGE_DIR') || process.env.STORAGE_DIR || 'uploads';
     this.baseUploadDir = path.isAbsolute(configuredDir)
       ? configuredDir
       : path.resolve(process.cwd(), configuredDir);

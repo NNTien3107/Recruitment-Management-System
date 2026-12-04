@@ -9,9 +9,9 @@ export interface NavItem {
 export const navItemsByRole: Record<Role, NavItem[]> = {
   CANDIDATE: [
     { to: '/jobs', label: 'Tìm việc làm' },
-    { to: '/candidate/profile', label: 'Hồ sơ ứng viên' },
-    { to: '/candidate/cvs', label: 'Quản lý CV' },
     { to: '/candidate/applications', label: 'Lịch sử ứng tuyển' },
+    { to: '/candidate/cvs', label: 'Quản lý CV' },
+    { to: '/candidate/profile', label: 'Hồ sơ cá nhân' },
     { to: '/candidate/notifications', label: 'Thông báo' },
   ],
   RECRUITER: [

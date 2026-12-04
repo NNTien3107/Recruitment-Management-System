@@ -1,4 +1,5 @@
-import { apiClient } from './apiClient';
+import { api } from '../lib/api';
+import type { ApiResponse, PaginationMeta } from '../lib/types';
 import type { CandidateProfile } from './candidateApi';
 import type { CvItem } from './cvApi';
 
@@ -70,17 +71,41 @@ export interface QueryApplicationsParams {
 export const applicationApi = {
   // Candidate
   async applyJob(dto: { jobId: string; cvId: string; coverLetter?: string }): Promise<ApplicationItem> {
-    const res = await apiClient.post('/applications', dto);
+    const res = await api.post<ApiResponse<ApplicationItem>>('/applications', dto);
     return res.data.data;
   },
 
   async getMyApplications(params?: QueryApplicationsParams): Promise<PaginatedResult<ApplicationItem>> {
-    const res = await apiClient.get('/applications/my-history', { params });
-    return { data: res.data.data, meta: res.data.meta };
+    const res = await api.get<ApiResponse<ApplicationItem[]>>('/applications/my-history', {
+      params,
+    });
+    const items = res.data.data;
+    const meta: PaginationMeta = res.data.meta ?? {
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 10,
+      total: items.length,
+      totalPages: 1,
+    };
+
+    return {
+      data: items,
+      meta,
+    };
   },
 
   async getMyApplicationDetail(id: string): Promise<ApplicationItem> {
-    const res = await apiClient.get(`/applications/${id}`);
+    const res = await api.get<ApiResponse<ApplicationItem>>(`/applications/${id}`);
+    return res.data.data;
+  },
+
+  /**
+   * Rút đơn ứng tuyển (UC11 - FR-13).
+   * Chỉ khả dụng khi đơn chưa ở trạng thái kết thúc (ACCEPTED, REJECTED, WITHDRAWN).
+   */
+  async withdrawApplication(id: string, reason?: string): Promise<ApplicationItem> {
+    const res = await api.post<ApiResponse<ApplicationItem>>(`/applications/${id}/withdraw`, {
+      reason,
+    });
     return res.data.data;
   },
 
@@ -89,12 +114,26 @@ export const applicationApi = {
     jobId: string,
     params?: QueryApplicationsParams,
   ): Promise<PaginatedResult<ApplicationItem>> {
-    const res = await apiClient.get(`/recruiter/jobs/${jobId}/applications`, { params });
-    return { data: res.data.data, meta: res.data.meta };
+    const res = await api.get<ApiResponse<ApplicationItem[]>>(
+      `/recruiter/jobs/${jobId}/applications`,
+      { params },
+    );
+    const items = res.data.data;
+    const meta: PaginationMeta = res.data.meta ?? {
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 10,
+      total: items.length,
+      totalPages: 1,
+    };
+
+    return {
+      data: items,
+      meta,
+    };
   },
 
   async getRecruiterApplicationDetail(id: string): Promise<ApplicationItem> {
-    const res = await apiClient.get(`/recruiter/applications/${id}`);
+    const res = await api.get<ApiResponse<ApplicationItem>>(`/recruiter/applications/${id}`);
     return res.data.data;
   },
 
@@ -102,7 +141,7 @@ export const applicationApi = {
     id: string,
     dto: { status: ApplicationStatus; note?: string },
   ): Promise<ApplicationItem> {
-    const res = await apiClient.patch(`/recruiter/applications/${id}/status`, dto);
+    const res = await api.patch<ApiResponse<ApplicationItem>>(`/recruiter/applications/${id}/status`, dto);
     return res.data.data;
   },
 
@@ -110,4 +149,3 @@ export const applicationApi = {
     return `/api/recruiter/applications/${applicationId}/cv`;
   },
 };
-

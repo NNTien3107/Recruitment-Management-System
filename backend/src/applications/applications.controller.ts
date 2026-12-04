@@ -4,30 +4,28 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Role } from '@prisma/client';
+import { Auth } from '../auth/decorators/auth.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ApplicationsService } from './applications.service';
 import { CreateApplicationDto } from './dto/create-application.dto';
 import { QueryApplicationsDto } from './dto/query-applications.dto';
+import { WithdrawApplicationDto } from './dto/withdraw-application.dto';
 
 @ApiTags('applications')
 @Controller('applications')
 export class ApplicationsController {
   constructor(private readonly applicationsService: ApplicationsService) {}
 
-  // TODO: @UseGuards(JwtAuthGuard, RolesGuard)
-  // TODO: @Roles(Role.CANDIDATE)
   @Post()
+  @Auth(Role.CANDIDATE)
   @ApiOperation({ summary: 'Nộp đơn ứng tuyển vào tin tuyển dụng (UC09)' })
-  @ApiHeader({
-    name: 'x-user-id',
-    description: 'ID ứng viên (dùng tạm khi chưa có JwtAuthGuard)',
-    required: false,
-  })
   async apply(
     @CurrentUser('id') candidateId: string | undefined,
     @Body() dto: CreateApplicationDto,
@@ -38,15 +36,9 @@ export class ApplicationsController {
     return this.applicationsService.apply(candidateId, dto);
   }
 
-  // TODO: @UseGuards(JwtAuthGuard, RolesGuard)
-  // TODO: @Roles(Role.CANDIDATE)
   @Get('my-history')
+  @Auth(Role.CANDIDATE)
   @ApiOperation({ summary: 'Xem lịch sử danh sách các vị trí đã ứng tuyển (UC10)' })
-  @ApiHeader({
-    name: 'x-user-id',
-    description: 'ID ứng viên',
-    required: false,
-  })
   async getMyApplications(
     @CurrentUser('id') candidateId: string | undefined,
     @Query() query: QueryApplicationsDto,
@@ -57,15 +49,9 @@ export class ApplicationsController {
     return this.applicationsService.getMyApplications(candidateId, query);
   }
 
-  // TODO: @UseGuards(JwtAuthGuard, RolesGuard)
-  // TODO: @Roles(Role.CANDIDATE)
   @Get(':id')
+  @Auth(Role.CANDIDATE)
   @ApiOperation({ summary: 'Xem chi tiết đơn ứng tuyển và dòng thời gian xử lý (UC10)' })
-  @ApiHeader({
-    name: 'x-user-id',
-    description: 'ID ứng viên',
-    required: false,
-  })
   async getMyApplicationDetail(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('id') candidateId?: string,
@@ -74,5 +60,33 @@ export class ApplicationsController {
       throw new UnauthorizedException('Vui lòng đăng nhập');
     }
     return this.applicationsService.getMyApplicationDetail(id, candidateId);
+  }
+
+  @Post(':id/withdraw')
+  @Auth(Role.CANDIDATE)
+  @ApiOperation({ summary: 'Rút đơn ứng tuyển (UC11 - FR-13)' })
+  async withdraw(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') candidateId: string | undefined,
+    @Body() dto?: WithdrawApplicationDto,
+  ) {
+    if (!candidateId) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để rút đơn ứng tuyển');
+    }
+    return this.applicationsService.withdraw(id, candidateId, dto);
+  }
+
+  @Patch(':id/withdraw')
+  @Auth(Role.CANDIDATE)
+  @ApiOperation({ summary: 'Rút đơn ứng tuyển bằng PATCH (UC11 - FR-13)' })
+  async withdrawPatch(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('id') candidateId: string | undefined,
+    @Body() dto?: WithdrawApplicationDto,
+  ) {
+    if (!candidateId) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để rút đơn ứng tuyển');
+    }
+    return this.applicationsService.withdraw(id, candidateId, dto);
   }
 }

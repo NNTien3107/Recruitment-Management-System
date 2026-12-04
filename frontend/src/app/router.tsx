@@ -13,6 +13,7 @@ import { CvsPage } from '../pages/candidate/CvsPage';
 import { ProfilePage } from '../pages/candidate/ProfilePage';
 import { CompanyDetailPage } from '../pages/CompanyDetailPage';
 import { ForbiddenPage } from '../pages/ForbiddenPage';
+import { HomePage } from '../pages/HomePage';
 import { JobDetailPage } from '../pages/JobDetailPage';
 import { JobsSearchPage } from '../pages/JobsSearchPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
@@ -25,8 +26,8 @@ export const router = createBrowserRouter([
   {
     element: <MainLayout />,
     children: [
-      // Công khai (Guest & Candidate): Tìm kiếm việc làm, Chi tiết việc làm, Chi tiết công ty (UC05, UC06)
-      { index: true, element: <JobsSearchPage /> },
+      // Công khai (Guest & Candidate): Trang chủ, Tìm kiếm việc làm, Chi tiết việc làm, Chi tiết công ty (UC05, UC06)
+      { index: true, element: <HomePage /> },
       { path: 'jobs', element: <JobsSearchPage /> },
       { path: 'jobs/:id', element: <JobDetailPage /> },
       { path: 'companies/:id', element: <CompanyDetailPage /> },
@@ -45,10 +46,10 @@ export const router = createBrowserRouter([
       {
         element: <ProtectedRoute roles={['CANDIDATE']} />,
         children: [
-          { path: 'candidate', element: <ProfilePage /> },
+          { path: 'candidate', element: <ApplicationHistoryPage /> },
+          { path: 'candidate/applications', element: <ApplicationHistoryPage /> },
           { path: 'candidate/profile', element: <ProfilePage /> },
           { path: 'candidate/cvs', element: <CvsPage /> },
-          { path: 'candidate/applications', element: <ApplicationHistoryPage /> },
           { path: 'candidate/notifications', element: <CandidateNotificationsPage /> },
         ],
       },

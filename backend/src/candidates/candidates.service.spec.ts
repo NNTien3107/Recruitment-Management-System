@@ -23,16 +23,13 @@ describe('CandidatesService', () => {
 
   const mockPrismaService: MockPrismaService = {
     user: {
-      findUnique: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
-      update: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+      findUnique: jest.fn(),
+      update: jest.fn(),
     },
     candidateProfile: {
-      upsert: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+      upsert: jest.fn(),
     },
-    $transaction:
-      jest.fn<
-        (callback: (transaction: MockPrismaService) => Promise<unknown>) => Promise<unknown>
-      >(),
+    $transaction: jest.fn(),
   };
 
   beforeEach(async () => {

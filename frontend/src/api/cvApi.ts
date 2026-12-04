@@ -1,4 +1,5 @@
-import { apiClient } from './apiClient';
+import { api } from '../lib/api';
+import type { ApiResponse } from '../lib/types';
 
 export interface CvItem {
   id: string;
@@ -15,7 +16,7 @@ export interface CvItem {
 
 export const cvApi = {
   async getCvs(): Promise<CvItem[]> {
-    const res = await apiClient.get('/cvs');
+    const res = await api.get<ApiResponse<CvItem[]>>('/cvs');
     return res.data.data;
   },
 
@@ -25,7 +26,7 @@ export const cvApi = {
     if (name) formData.append('name', name);
     if (isDefault !== undefined) formData.append('isDefault', String(isDefault));
 
-    const res = await apiClient.post('/cvs/upload', formData, {
+    const res = await api.post<ApiResponse<CvItem>>('/cvs/upload', formData, {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
@@ -34,12 +35,12 @@ export const cvApi = {
   },
 
   async setDefault(id: string): Promise<CvItem> {
-    const res = await apiClient.patch(`/cvs/${id}/default`);
+    const res = await api.patch<ApiResponse<CvItem>>(`/cvs/${id}/default`);
     return res.data.data;
   },
 
   async deleteCv(id: string): Promise<void> {
-    await apiClient.delete(`/cvs/${id}`);
+    await api.delete(`/cvs/${id}`);
   },
 
   getDownloadUrl(id: string): string {
