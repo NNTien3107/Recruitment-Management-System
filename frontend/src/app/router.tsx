@@ -7,16 +7,17 @@ import { RegisterPage } from '../features/auth/RegisterPage';
 import { CandidateNotificationsPage } from '../features/notifications/CandidateNotificationsPage';
 import { RecruiterDashboardPage } from '../features/recruiter/RecruiterDashboardPage';
 import { MainLayout } from '../layouts/MainLayout';
+import { AdminPage } from '../pages/AdminPage';
 import { ApplicationHistoryPage } from '../pages/candidate/ApplicationHistoryPage';
 import { CvsPage } from '../pages/candidate/CvsPage';
 import { ProfilePage } from '../pages/candidate/ProfilePage';
-import { AdminPage } from '../pages/AdminPage';
 import { CompanyDetailPage } from '../pages/CompanyDetailPage';
 import { ForbiddenPage } from '../pages/ForbiddenPage';
 import { HomePage } from '../pages/HomePage';
 import { JobDetailPage } from '../pages/JobDetailPage';
 import { JobsSearchPage } from '../pages/JobsSearchPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
+import { JobApplicantsPage } from '../pages/recruiter/JobApplicantsPage';
 import { RecruiterCompanyPage } from '../pages/RecruiterCompanyPage';
 import { RecruiterJobsPage } from '../pages/RecruiterJobsPage';
 import { UiDemoPage } from '../pages/UiDemoPage';
@@ -53,13 +54,14 @@ export const router = createBrowserRouter([
         ],
       },
 
-      // Khu vực Recruiter: Quản lý công ty & Tin tuyển dụng (UC13, UC14, UC15 - Nam)
+      // Khu vực Recruiter: Quản lý công ty, Tin tuyển dụng & Ứng viên
       {
         element: <ProtectedRoute roles={['RECRUITER']} />,
         children: [
           { path: 'recruiter', element: <RecruiterJobsPage /> },
           { path: 'recruiter/jobs', element: <RecruiterJobsPage /> },
           { path: 'recruiter/company', element: <RecruiterCompanyPage /> },
+          { path: 'recruiter/applicants', element: <JobApplicantsPage /> },
           { path: 'recruiter/dashboard', element: <RecruiterDashboardPage /> },
         ],
       },
