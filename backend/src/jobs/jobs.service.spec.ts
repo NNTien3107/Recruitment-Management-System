@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { JobLevel, JobStatus, JobType, Prisma } from '@prisma/client';
+import { ApplicationStatus, JobLevel, JobStatus, JobType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateJobDto } from './dto/create-job.dto';
 import { JobSort } from './dto/query-jobs.dto';
@@ -20,6 +20,8 @@ describe('JobsService', () => {
     company: {
       findUnique: jest.fn(),
     },
+    application: { groupBy: jest.fn() },
+    $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   };
 
@@ -33,16 +35,56 @@ describe('JobsService', () => {
     service = module.get(JobsService);
   });
 
-  it('scopes the dashboard count to the recruiter and distinguishes zero jobs from pending data', async () => {
-    prisma.job.count.mockResolvedValue(0);
+  it('scopes dashboard metrics to the recruiter and fills months without applications', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-01-10T12:00:00Z'));
+    try {
+      prisma.$transaction.mockResolvedValue([
+        2,
+        [{ status: ApplicationStatus.REVIEWING, _count: { _all: 3 } }],
+        [
+          { month: '2025-11', count: 2n },
+          { month: '2026-01', count: 1n },
+        ],
+      ]);
 
-    await expect(service.getRecruiterOverview('recruiter-id')).resolves.toEqual({
-      jobCount: 0,
-      applicationCount: null,
-    });
-    expect(prisma.job.count).toHaveBeenCalledWith({
-      where: { deletedAt: null, company: { ownerId: 'recruiter-id' } },
-    });
+      const result = await service.getRecruiterOverview('recruiter-id');
+      const where = { deletedAt: null, company: { ownerId: 'recruiter-id' } };
+      expect(prisma.job.count).toHaveBeenCalledWith({ where });
+      expect(prisma.application.groupBy).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { job: where } }),
+      );
+      expect(prisma.$queryRaw).toHaveBeenCalledWith(
+        expect.any(Array),
+        'recruiter-id',
+        '2025-08-01',
+        '2026-02-01',
+      );
+      expect(result.jobCount).toBe(2);
+      expect(result.applicationCount).toBe(3);
+      expect(result.applicationsByStatus).toContainEqual({ status: 'REVIEWING', count: 3 });
+      expect(result.applicationsByStatus).toContainEqual({ status: 'ACCEPTED', count: 0 });
+      expect(result.applicationsByMonth).toEqual([
+        { month: '2025-08', count: 0 },
+        { month: '2025-09', count: 0 },
+        { month: '2025-10', count: 0 },
+        { month: '2025-11', count: 2 },
+        { month: '2025-12', count: 0 },
+        { month: '2026-01', count: 1 },
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('returns zeros when the recruiter has no jobs or applications', async () => {
+    prisma.$transaction.mockResolvedValue([0, [], []]);
+
+    const result = await service.getRecruiterOverview('recruiter-without-company');
+
+    expect(result.jobCount).toBe(0);
+    expect(result.applicationCount).toBe(0);
+    expect(result.applicationsByStatus.every(({ count }) => count === 0)).toBe(true);
+    expect(result.applicationsByMonth.every(({ count }) => count === 0)).toBe(true);
   });
 
   describe('create (BR-04)', () => {

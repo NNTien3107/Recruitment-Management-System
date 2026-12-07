@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import type { ApplicationStatus } from '../../api/applicationApi';
+import { StatusBadge } from '../../components/common/StatusBadge';
 import { Button } from '../../components/ui/Button';
 import {
   ArrowUpRightIcon,
@@ -14,10 +16,21 @@ import { useAuth } from '../auth/auth-context';
 
 interface RecruiterOverview {
   jobCount: number;
-  applicationCount: number | null;
+  applicationCount: number;
+  applicationsByStatus: { status: ApplicationStatus; count: number }[];
+  applicationsByMonth: { month: string; count: number }[];
 }
 
 const numberFormat = new Intl.NumberFormat('vi-VN');
+const percentageFormat = new Intl.NumberFormat('vi-VN', {
+  style: 'percent',
+  maximumFractionDigits: 1,
+});
+const monthFormat = new Intl.DateTimeFormat('vi-VN', {
+  month: '2-digit',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
 
 export function RecruiterDashboardPage() {
   const { user } = useAuth();
@@ -91,51 +104,124 @@ export function RecruiterDashboardPage() {
       )}
 
       {overview.isSuccess && (
-        <dl className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-slate-300">
-            <div className="flex items-center justify-between">
-              <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                Tin tuyển dụng của công ty bạn
-              </dt>
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
-                <BriefcaseIcon size={18} />
-              </span>
+        <>
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-slate-300">
+              <div className="flex items-center justify-between">
+                <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  Tin tuyển dụng của công ty bạn
+                </dt>
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                  <BriefcaseIcon size={18} />
+                </span>
+              </div>
+              <div className="flex items-end justify-between">
+                <dd className="text-3xl font-bold tracking-tight text-slate-950 tabular-nums">
+                  {numberFormat.format(overview.data.jobCount)}
+                </dd>
+                <Link
+                  to="/recruiter/jobs"
+                  className="inline-flex items-center gap-0.5 text-xs font-medium text-slate-500 no-underline hover:text-slate-950 hover:no-underline"
+                >
+                  Xem danh sách
+                  <ArrowUpRightIcon size={13} />
+                </Link>
+              </div>
             </div>
-            <div className="flex items-end justify-between">
-              <dd className="text-3xl font-bold tracking-tight text-slate-950 tabular-nums">
-                {numberFormat.format(overview.data.jobCount)}
-              </dd>
-              <Link
-                to="/recruiter/jobs"
-                className="inline-flex items-center gap-0.5 text-xs font-medium text-slate-500 no-underline hover:text-slate-950 hover:no-underline"
-              >
-                Xem danh sách
-                <ArrowUpRightIcon size={13} />
-              </Link>
-            </div>
-          </div>
 
-          <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-slate-300">
-            <div className="flex items-center justify-between">
-              <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                Đơn ứng tuyển
-              </dt>
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
-                <FileTextIcon size={18} />
-              </span>
-            </div>
-            {overview.data.applicationCount === null ? (
-              <dd className="text-sm text-slate-500">
-                Thống kê chi tiết đơn ứng tuyển sẽ hiển thị khi có dữ liệu.
-              </dd>
-            ) : (
+            <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-slate-300">
+              <div className="flex items-center justify-between">
+                <dt className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  Đơn ứng tuyển
+                </dt>
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                  <FileTextIcon size={18} />
+                </span>
+              </div>
               <dd className="text-3xl font-bold tracking-tight text-slate-950 tabular-nums">
                 {numberFormat.format(overview.data.applicationCount)}
               </dd>
-            )}
-          </div>
-        </dl>
+            </div>
+          </dl>
+          <ApplicationMetrics overview={overview.data} />
+        </>
       )}
     </section>
+  );
+}
+
+function ApplicationMetrics({ overview }: { overview: RecruiterOverview }) {
+  const { applicationCount, applicationsByStatus, applicationsByMonth } = overview;
+  const maxMonthlyCount = Math.max(1, ...applicationsByMonth.map(({ count }) => count));
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <section
+        className="rounded-xl border border-slate-200 bg-white p-5"
+        aria-labelledby="application-status-title"
+      >
+        <h2 id="application-status-title" className="font-semibold text-slate-950">
+          Đơn ứng tuyển theo trạng thái
+        </h2>
+        <table className="mt-3 w-full text-sm">
+          <thead className="border-b border-slate-200 text-slate-600">
+            <tr>
+              <th scope="col" className="pb-2 text-left font-medium">
+                Trạng thái
+              </th>
+              <th scope="col" className="pb-2 text-right font-medium">
+                Số đơn
+              </th>
+              <th scope="col" className="pb-2 text-right font-medium">
+                Tỷ lệ
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 tabular-nums">
+            {applicationsByStatus.map(({ status, count }) => (
+              <tr key={status}>
+                <th scope="row" className="py-2 text-left">
+                  <StatusBadge status={status} />
+                </th>
+                <td className="text-right">{numberFormat.format(count)}</td>
+                <td className="text-right">
+                  {percentageFormat.format(applicationCount > 0 ? count / applicationCount : 0)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <section
+        className="rounded-xl border border-slate-200 bg-white p-5"
+        aria-labelledby="application-month-title"
+      >
+        <h2 id="application-month-title" className="font-semibold text-slate-950">
+          Đơn ứng tuyển trong 6 tháng gần nhất
+        </h2>
+        <dl className="mt-4 space-y-3 text-sm tabular-nums">
+          {applicationsByMonth.map(({ month, count }) => (
+            <div key={month} className="grid grid-cols-[5rem_1fr] items-center gap-3">
+              <dt className="text-slate-600">
+                <time dateTime={month}>
+                  {monthFormat.format(new Date(`${month}-01T00:00:00Z`))}
+                </time>
+              </dt>
+              <dd className="grid grid-cols-[1fr_3rem] items-center gap-3">
+                <div aria-hidden="true" className="h-2 rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-blue-600"
+                    style={{ width: `${(count / maxMonthlyCount) * 100}%` }}
+                  />
+                </div>
+                <span className="text-right font-semibold text-slate-900">
+                  {numberFormat.format(count)}
+                </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </div>
   );
 }

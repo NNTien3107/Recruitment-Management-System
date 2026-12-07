@@ -15,7 +15,7 @@ import { useAuth } from '../auth/auth-context';
 interface AdminOverview {
   userCount: number;
   jobCount: number;
-  applicationCount: number | null;
+  applicationCount: number;
 }
 
 const numberFormat = new Intl.NumberFormat('vi-VN');
@@ -123,14 +123,8 @@ export function AdminDashboardPage() {
                 </span>
               </div>
               <div className="flex items-end justify-between gap-2">
-                <dd
-                  className={
-                    value === null
-                      ? 'text-sm font-medium text-slate-500'
-                      : 'text-3xl font-bold tracking-tight text-slate-950 tabular-nums'
-                  }
-                >
-                  {value === null ? 'Chưa có dữ liệu' : numberFormat.format(value)}
+                <dd className="text-3xl font-bold tracking-tight text-slate-950 tabular-nums">
+                  {numberFormat.format(value)}
                 </dd>
                 {to && (
                   <Link
