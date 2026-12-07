@@ -6,6 +6,8 @@ export interface AuthContextValue {
   user: AuthUser | null;
   login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
+  updateUser?: (patch: Partial<AuthUser>) => void;
+  refreshUser?: () => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

@@ -57,9 +57,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [queryClient]);
 
+  const updateUser = useCallback((patch: Partial<AuthUser>) => {
+    setState((prev) => (prev.user ? { ...prev, user: { ...prev.user, ...patch } } : prev));
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const user = await fetchMe();
+    setState((prev) => (prev.status === 'authenticated' ? { ...prev, user } : prev));
+  }, []);
+
   const value = useMemo<AuthContextValue>(
-    () => ({ ...state, login, logout }),
-    [state, login, logout],
+    () => ({ ...state, login, logout, updateUser, refreshUser }),
+    [state, login, logout, updateUser, refreshUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

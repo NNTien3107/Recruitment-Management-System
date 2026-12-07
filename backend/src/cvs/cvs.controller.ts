@@ -21,6 +21,7 @@ import type { Response } from 'express';
 import { Auth } from '../auth/decorators/auth.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthUser } from '../auth/types/auth-user';
+import { streamStoredFile } from '../common/utils/file-response';
 import { CvsService } from './cvs.service';
 import { UpdateCvDto } from './dto/update-cv.dto';
 import { UploadCvDto } from './dto/upload-cv.dto';
@@ -106,15 +107,10 @@ export class CvsController {
 
     const { cv, storedFile } = await this.cvsService.getDownloadStream(id, user);
 
-    const safeFilename = encodeURIComponent(cv.originalName);
-
-    res.setHeader('Content-Type', cv.mimeType || 'application/octet-stream');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${safeFilename}"; filename*=UTF-8''${safeFilename}`,
-    );
-
-    storedFile.stream.pipe(res);
+    await streamStoredFile(res, storedFile, {
+      mimeType: cv.mimeType,
+      downloadName: cv.originalName,
+    });
   }
 
   @Patch(':id/default')

@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { StorageService } from '../common/storage';
+import { normalizeUploadedFilename } from '../common/utils/file-response';
 import { validateCvFile } from '../common/validators/file-signature.validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateCvDto } from './dto/update-cv.dto';
@@ -40,20 +41,26 @@ export class CvsService {
     }
 
     const validated = validateCvFile(file);
+    const normalizedOriginalName = normalizeUploadedFilename(
+      file!.originalname,
+      validated.extension,
+    );
 
     const uploadResult = await this.storageService.upload(
       {
         buffer: file!.buffer!,
-        originalname: file!.originalname || `cv${validated.extension}`,
+        originalname: normalizedOriginalName,
         mimetype: validated.mimeType,
         size: file!.buffer!.length,
       },
-      { folder: 'cvs' },
+      { folder: 'cvs', extension: validated.extension },
     );
 
     try {
       const cvName =
-        dto?.name?.trim() || file!.originalname || `CV ${new Date().toLocaleDateString()}`;
+        dto?.name?.trim().normalize('NFC') ||
+        normalizedOriginalName ||
+        `CV ${new Date().toLocaleDateString()}`;
 
       return await this.prisma.$transaction(async (tx) => {
         const existingCvsCount = await tx.cv.count({
@@ -74,7 +81,7 @@ export class CvsService {
             candidateId,
             name: cvName,
             fileKey: uploadResult.key,
-            originalName: file!.originalname || uploadResult.filename,
+            originalName: normalizedOriginalName,
             mimeType: validated.mimeType,
             fileSize: uploadResult.size,
             isDefault: shouldBeDefault,
@@ -182,7 +189,24 @@ export class CvsService {
       throw new BadRequestException('Không thể xóa CV này vì đã được sử dụng trong đơn ứng tuyển');
     }
 
-    await this.prisma.cv.delete({ where: { id } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.cv.delete({ where: { id } });
+
+      if (cv.isDefault) {
+        const nextDefaultCv = await tx.cv.findFirst({
+          where: { candidateId },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        });
+
+        if (nextDefaultCv) {
+          await tx.cv.update({
+            where: { id: nextDefaultCv.id },
+            data: { isDefault: true },
+          });
+        }
+      }
+    });
 
     try {
       await this.storageService.delete(cv.fileKey);

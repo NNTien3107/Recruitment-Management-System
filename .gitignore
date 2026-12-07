@@ -5,8 +5,8 @@ coverage/
 .env
 .env.*
 !.env.example
-uploa HEAD
-backend/upl678494a5
+uploads/
+backend/uploads/
 *.log
 .DS_Store
 .idea/

@@ -1,5 +1,6 @@
 import { api } from '../lib/api';
 import type { ApiResponse, PaginationMeta } from '../lib/types';
+import { downloadAuthenticatedFile } from '../utils/file-download';
 import type { CandidateProfile } from './candidateApi';
 import type { CvItem } from './cvApi';
 
@@ -70,12 +71,18 @@ export interface QueryApplicationsParams {
 
 export const applicationApi = {
   // Candidate
-  async applyJob(dto: { jobId: string; cvId: string; coverLetter?: string }): Promise<ApplicationItem> {
+  async applyJob(dto: {
+    jobId: string;
+    cvId: string;
+    coverLetter?: string;
+  }): Promise<ApplicationItem> {
     const res = await api.post<ApiResponse<ApplicationItem>>('/applications', dto);
     return res.data.data;
   },
 
-  async getMyApplications(params?: QueryApplicationsParams): Promise<PaginatedResult<ApplicationItem>> {
+  async getMyApplications(
+    params?: QueryApplicationsParams,
+  ): Promise<PaginatedResult<ApplicationItem>> {
     const res = await api.get<ApiResponse<ApplicationItem[]>>('/applications/my-history', {
       params,
     });
@@ -141,11 +148,22 @@ export const applicationApi = {
     id: string,
     dto: { status: ApplicationStatus; note?: string },
   ): Promise<ApplicationItem> {
-    const res = await api.patch<ApiResponse<ApplicationItem>>(`/recruiter/applications/${id}/status`, dto);
+    const res = await api.patch<ApiResponse<ApplicationItem>>(
+      `/recruiter/applications/${id}/status`,
+      dto,
+    );
     return res.data.data;
   },
 
+  async downloadApplicantCv(applicationId: string, fallbackFilename?: string): Promise<void> {
+    await downloadAuthenticatedFile(
+      `/recruiter/applications/${applicationId}/cv`,
+      fallbackFilename || 'applicant-cv.pdf',
+    );
+  },
+
   getApplicantCvDownloadUrl(applicationId: string): string {
-    return `/api/recruiter/applications/${applicationId}/cv`;
+    const base = (api.defaults.baseURL ?? '/api').replace(/\/+$/, '');
+    return `${base}/recruiter/applications/${applicationId}/cv`;
   },
 };
