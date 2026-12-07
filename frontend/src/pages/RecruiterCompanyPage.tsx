@@ -5,8 +5,8 @@ import {
   updateCompany,
   type CreateCompanyPayload,
 } from '../api/companies.api';
-import { RecruiterDevBar } from '../components/RecruiterDevBar';
 import { AppLink } from '../components/Router';
+import { useAuth } from '../features/auth/auth-context';
 import type { CompanyDetail } from '../types/models';
 import { formatDate } from '../utils/formatters';
 import { getStoredRecruiterId } from '../utils/recruiter-context';
@@ -62,8 +62,8 @@ function companyToFormState(company: CompanyDetail): CompanyFormState {
 }
 
 export function RecruiterCompanyPage() {
-  // TODO: Lấy user.id từ AuthContext sau khi ghép Auth của Tiến
-  const [ownerId, setOwnerId] = useState<string>(() => getStoredRecruiterId());
+  const { user } = useAuth();
+  const ownerId = user?.id ?? getStoredRecruiterId();
   const [company, setCompany] = useState<CompanyDetail | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
@@ -85,7 +85,7 @@ export function RecruiterCompanyPage() {
       setErrorMsg(null);
       setSuccessMsg(null);
       try {
-        const result = await fetchMyCompany(ownerId);
+        const result = await fetchMyCompany();
         if (!cancelled) {
           setCompany(result);
           if (result) {
@@ -128,7 +128,7 @@ export function RecruiterCompanyPage() {
     if (!file) return;
     // TODO: Kết nối API upload file StorageService của Oanh
     setUploadTodoNotice(
-      `Đã chọn file "${file.name}" (${Math.round(file.size / 1024)} KB). API upload file qua StorageService (do Oanh phụ trách) đang chờ tích hợp — tạm thời bạn có thể nhập trực tiếp đường dẫn ảnh vào ô URL Logo bên trên.`,
+      `Đã chọn tệp "${file.name}" (${Math.round(file.size / 1024)} KB). Tính năng tải ảnh trực tiếp đang được cập nhật — tạm thời bạn có thể nhập trực tiếp đường dẫn ảnh vào ô URL Logo bên trên.`,
     );
   };
 
@@ -189,7 +189,7 @@ export function RecruiterCompanyPage() {
         setForm(companyToFormState(created));
         setIsEditing(false);
         setSuccessMsg(
-          'Tạo hồ sơ công ty mới thành công! Bây giờ bạn đã đủ điều kiện đăng tin tuyển dụng (BR-04).',
+          'Tạo hồ sơ công ty thành công! Bạn đã có thể bắt đầu đăng tin tuyển dụng ngay bây giờ.',
         );
       } else {
         // UC13.3 - Cập nhật thông tin công ty (PATCH /api/companies/:id)
@@ -208,15 +208,12 @@ export function RecruiterCompanyPage() {
 
   return (
     <div className="rms-page">
-      <RecruiterDevBar ownerId={ownerId} onOwnerIdChange={setOwnerId} />
-
       <div className="rms-container rms-page-section">
         <div className="rms-page-header">
           <div>
-            <h1 className="rms-page-title">Quản lý thông tin công ty (UC13)</h1>
+            <h1 className="rms-page-title">Hồ sơ công ty</h1>
             <p className="rms-muted">
-              Thiết lập và cập nhật hồ sơ doanh nghiệp đại diện cho tài khoản Nhà tuyển dụng (Quan
-              hệ 1-1)
+              Thiết lập và cập nhật thông tin doanh nghiệp hiển thị trên các tin tuyển dụng của bạn
             </p>
           </div>
 
@@ -260,11 +257,8 @@ export function RecruiterCompanyPage() {
 
         {!ownerId ? (
           <div className="rms-empty-state">
-            <h2>Chưa chọn tài khoản Nhà tuyển dụng (Recruiter)</h2>
-            <p>
-              Hãy chọn một tài khoản Recruiter từ danh sách trên thanh <strong>DEV MODE</strong>{' '}
-              hoặc bấm <strong>&quot;+ Tạo Recruiter mới&quot;</strong> để bắt đầu.
-            </p>
+            <h2>Chưa đăng nhập tài khoản Nhà tuyển dụng</h2>
+            <p>Vui lòng đăng nhập bằng tài khoản Nhà tuyển dụng để quản lý hồ sơ công ty.</p>
           </div>
         ) : loading ? (
           <div className="rms-loading-state">Đang kiểm tra hồ sơ công ty của bạn...</div>
@@ -368,18 +362,15 @@ export function RecruiterCompanyPage() {
               {!company && (
                 <div className="rms-alert rms-alert-info">
                   <div>
-                    <strong>Thiết lập công ty lần đầu (UC13.2 &amp; BR-04):</strong> Tài khoản
-                    Recruiter này chưa có công ty. Vui lòng hoàn thành biểu mẫu dưới đây để kích
-                    hoạt quyền đăng tin tuyển dụng.
+                    <strong>Thiết lập hồ sơ công ty lần đầu:</strong> Vui lòng hoàn thành thông tin
+                    doanh nghiệp dưới đây để bắt đầu đăng tin tuyển dụng.
                   </div>
                 </div>
               )}
 
               <form className="rms-card rms-form" onSubmit={(e) => void handleSubmit(e)}>
                 <h2 className="rms-section-title">
-                  {company
-                    ? 'Cập nhật thông tin công ty (UC13.3)'
-                    : 'Tạo hồ sơ công ty mới (UC13.2)'}
+                  {company ? 'Cập nhật thông tin công ty' : 'Tạo hồ sơ công ty mới'}
                 </h2>
 
                 <div className="rms-form-grid">

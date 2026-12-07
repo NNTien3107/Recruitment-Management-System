@@ -7,10 +7,24 @@ export interface NavItem {
 
 /** Mỗi người thêm menu của module mình vào đây. */
 export const navItemsByRole: Record<Role, NavItem[]> = {
-  CANDIDATE: [{ to: '/candidate', label: 'Ứng viên' }],
-  RECRUITER: [
-    { to: '/recruiter', label: 'Nhà tuyển dụng' },
-    { to: '/recruiter/interviews', label: 'Lịch phỏng vấn' },
+  CANDIDATE: [
+    { to: '/jobs', label: 'Tìm việc làm' },
+    { to: '/candidate/applications', label: 'Lịch sử ứng tuyển' },
+    { to: '/candidate/cvs', label: 'Quản lý CV' },
+    { to: '/candidate/profile', label: 'Hồ sơ cá nhân' },
+    { to: '/candidate/notifications', label: 'Thông báo' },
   ],
-  ADMIN: [{ to: '/admin', label: 'Quản trị' }],
+  RECRUITER: [
+    { to: '/recruiter/dashboard', label: 'Tổng quan tuyển dụng' },
+    { to: '/jobs', label: 'Việc làm công khai' },
+    { to: '/recruiter/jobs', label: 'Quản lý tin đăng' },
+    { to: '/recruiter/applicants', label: 'Hồ sơ ứng viên' },
+    { to: '/recruiter/interviews', label: 'Lịch phỏng vấn' },
+    { to: '/recruiter/company', label: 'Hồ sơ công ty' },
+  ],
+  ADMIN: [
+    { to: '/admin/dashboard', label: 'Tổng quan hệ thống' },
+    { to: '/admin/jobs', label: 'Duyệt tin tuyển dụng' },
+    { to: '/admin/users', label: 'Quản lý người dùng' },
+  ],
 };

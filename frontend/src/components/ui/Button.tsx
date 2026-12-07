@@ -5,15 +5,16 @@ type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 type Size = 'sm' | 'md';
 
 const variantClasses: Record<Variant, string> = {
-  primary: 'bg-blue-600 text-white hover:bg-blue-700',
-  secondary: 'border border-gray-300 bg-white text-gray-700 hover:bg-gray-100',
+  primary: 'bg-slate-900 text-white hover:bg-slate-800',
+  secondary:
+    'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50',
   danger: 'bg-red-600 text-white hover:bg-red-700',
-  ghost: 'text-gray-700 hover:bg-gray-100',
+  ghost: 'text-slate-700 hover:bg-slate-100',
 };
 
 const sizeClasses: Record<Size, string> = {
-  sm: 'px-3 py-1 text-sm',
-  md: 'px-4 py-2',
+  sm: 'px-3 py-1.5 text-xs',
+  md: 'px-4 py-2 text-sm',
 };
 
 export interface ButtonProps extends ComponentProps<'button'> {

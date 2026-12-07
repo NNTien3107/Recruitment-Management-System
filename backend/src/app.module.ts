@@ -15,6 +15,10 @@ import { JobsModule } from './jobs/jobs.module';
 import { AdminModule } from './admin/admin.module';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { NotificationsModule } from './notifications/notifications.module';
+import { StorageModule } from './common/storage';
+import { CandidatesModule } from './candidates/candidates.module';
+import { CvsModule } from './cvs/cvs.module';
+import { ApplicationsModule } from './applications/applications.module';
 
 @Module({
   imports: [
@@ -29,6 +33,10 @@ import { NotificationsModule } from './notifications/notifications.module';
     JobsModule,
     AdminModule,
     NotificationsModule,
+    StorageModule,
+    CandidatesModule,
+    CvsModule,
+    ApplicationsModule,
     ThrottlerModule.forRoot({
       throttlers: [{ ttl: 60_000, limit: 100 }], // mặc định: 100 request/phút/IP
       errorMessage: 'Quá nhiều yêu cầu, vui lòng thử lại sau',
