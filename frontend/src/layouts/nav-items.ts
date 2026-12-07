@@ -12,6 +12,7 @@ export const navItemsByRole: Record<Role, NavItem[]> = {
     { to: '/candidate/applications', label: 'Lịch sử ứng tuyển' },
     { to: '/candidate/cvs', label: 'Quản lý CV' },
     { to: '/candidate/profile', label: 'Hồ sơ cá nhân' },
+    { to: '/candidate/interviews', label: 'Lịch phỏng vấn' },
     { to: '/candidate/notifications', label: 'Thông báo' },
   ],
   RECRUITER: [
