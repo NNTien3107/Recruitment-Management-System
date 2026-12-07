@@ -4,6 +4,7 @@ import { GuestOnlyRoute } from '../features/auth/GuestOnlyRoute';
 import { LoginPage } from '../features/auth/LoginPage';
 import { ProtectedRoute } from '../features/auth/ProtectedRoute';
 import { RegisterPage } from '../features/auth/RegisterPage';
+import { RecruiterInterviewsPage } from '../features/interviews/RecruiterInterviewsPage';
 import { CandidateNotificationsPage } from '../features/notifications/CandidateNotificationsPage';
 import { RecruiterDashboardPage } from '../features/recruiter/RecruiterDashboardPage';
 import { MainLayout } from '../layouts/MainLayout';
@@ -62,6 +63,7 @@ export const router = createBrowserRouter([
           { path: 'recruiter/jobs', element: <RecruiterJobsPage /> },
           { path: 'recruiter/company', element: <RecruiterCompanyPage /> },
           { path: 'recruiter/applicants', element: <JobApplicantsPage /> },
+          { path: 'recruiter/interviews', element: <RecruiterInterviewsPage /> },
           { path: 'recruiter/dashboard', element: <RecruiterDashboardPage /> },
         ],
       },

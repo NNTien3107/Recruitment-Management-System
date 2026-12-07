@@ -19,6 +19,7 @@ export const navItemsByRole: Record<Role, NavItem[]> = {
     { to: '/jobs', label: 'Việc làm công khai' },
     { to: '/recruiter/jobs', label: 'Quản lý tin đăng' },
     { to: '/recruiter/applicants', label: 'Hồ sơ ứng viên' },
+    { to: '/recruiter/interviews', label: 'Lịch phỏng vấn' },
     { to: '/recruiter/company', label: 'Hồ sơ công ty' },
   ],
   ADMIN: [
