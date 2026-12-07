@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import { ApplicationStatus, Interview, Prisma } from '@prisma/client';
 import { isTerminalStatus } from '../applications/utils/application-state-machine';
+import type { PaginationQueryDto } from '../common/dto/pagination-query.dto';
+import { buildPaginated } from '../common/utils/pagination';
 import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { InterviewScheduleDto } from './dto/interview-schedule.dto';
@@ -17,6 +19,36 @@ export class InterviewsService {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationService,
   ) {}
+
+  async findMine(candidateId: string, { page, pageSize }: PaginationQueryDto) {
+    const where = { application: { candidateId } };
+    const [interviews, total] = await this.prisma.$transaction([
+      this.prisma.interview.findMany({
+        where,
+        select: {
+          id: true,
+          scheduledAt: true,
+          location: true,
+          cancelledAt: true,
+          application: { select: { job: { select: { title: true } } } },
+        },
+        orderBy: [{ scheduledAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.interview.count({ where }),
+    ]);
+
+    const now = Date.now();
+    const items = interviews.map(({ id, scheduledAt, location, cancelledAt, application }) => ({
+      id,
+      scheduledAt,
+      location,
+      jobTitle: application.job.title,
+      status: cancelledAt ? 'CANCELLED' : scheduledAt.getTime() <= now ? 'PAST' : 'SCHEDULED',
+    }));
+    return buildPaginated(items, total, page, pageSize);
+  }
 
   async findAll(applicationId: string, recruiterId: string) {
     await this.findOwnedApplication(this.prisma, applicationId, recruiterId);

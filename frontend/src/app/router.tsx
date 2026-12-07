@@ -4,6 +4,7 @@ import { GuestOnlyRoute } from '../features/auth/GuestOnlyRoute';
 import { LoginPage } from '../features/auth/LoginPage';
 import { ProtectedRoute } from '../features/auth/ProtectedRoute';
 import { RegisterPage } from '../features/auth/RegisterPage';
+import { CandidateInterviewsPage } from '../features/interviews/CandidateInterviewsPage';
 import { RecruiterInterviewsPage } from '../features/interviews/RecruiterInterviewsPage';
 import { CandidateNotificationsPage } from '../features/notifications/CandidateNotificationsPage';
 import { RecruiterDashboardPage } from '../features/recruiter/RecruiterDashboardPage';
@@ -51,6 +52,7 @@ export const router = createBrowserRouter([
           { path: 'candidate/applications', element: <ApplicationHistoryPage /> },
           { path: 'candidate/profile', element: <ProfilePage /> },
           { path: 'candidate/cvs', element: <CvsPage /> },
+          { path: 'candidate/interviews', element: <CandidateInterviewsPage /> },
           { path: 'candidate/notifications', element: <CandidateNotificationsPage /> },
         ],
       },
