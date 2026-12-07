@@ -88,9 +88,12 @@ export class LocalStorageService extends StorageService implements OnModuleInit 
       throw new BadRequestException('Dữ liệu file không hợp lệ hoặc rỗng');
     }
 
-    // Làm sạch và trích xuất phần mở rộng gốc của file
-    const rawExt = path.extname(file.originalname || '').toLowerCase();
+    // Làm sạch và trích xuất phần mở rộng (ưu tiên extension đã xác thực từ nội dung file nếu có)
+    const rawExt = (
+      options?.extension !== undefined ? options.extension : path.extname(file.originalname || '')
+    ).toLowerCase();
     const cleanExt = rawExt.replace(/[^a-z0-9.]/g, '');
+    const normalizedExt = cleanExt && !cleanExt.startsWith('.') ? `.${cleanExt}` : cleanExt;
 
     // Đặt tên file: Tùy chỉnh (nếu có) hoặc sinh ngẫu nhiên UUIDv4
     let filename: string;
@@ -98,7 +101,7 @@ export class LocalStorageService extends StorageService implements OnModuleInit 
       const sanitized = path.basename(options.customFilename).replace(/[^a-zA-Z0-9._-]/g, '_');
       filename = sanitized;
     } else {
-      filename = `${randomUUID()}${cleanExt}`;
+      filename = `${randomUUID()}${normalizedExt}`;
     }
 
     // Xử lý thư mục con (ví dụ: 'cvs', 'company-logos')

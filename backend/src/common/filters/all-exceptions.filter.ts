@@ -54,6 +54,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       );
     }
 
+    if (res.headersSent) {
+      return;
+    }
+
     res.status(statusCode).json({
       success: false,
       statusCode,

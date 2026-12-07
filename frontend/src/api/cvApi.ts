@@ -1,5 +1,6 @@
 import { api } from '../lib/api';
 import type { ApiResponse } from '../lib/types';
+import { downloadAuthenticatedFile } from '../utils/file-download';
 
 export interface CvItem {
   id: string;
@@ -23,14 +24,10 @@ export const cvApi = {
   async uploadCv(file: File, name?: string, isDefault?: boolean): Promise<CvItem> {
     const formData = new FormData();
     formData.append('file', file);
-    if (name) formData.append('name', name);
+    if (name && name.trim()) formData.append('name', name.trim());
     if (isDefault !== undefined) formData.append('isDefault', String(isDefault));
 
-    const res = await api.post<ApiResponse<CvItem>>('/cvs/upload', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    });
+    const res = await api.post<ApiResponse<CvItem>>('/cvs/upload', formData);
     return res.data.data;
   },
 
@@ -43,8 +40,12 @@ export const cvApi = {
     await api.delete(`/cvs/${id}`);
   },
 
+  async downloadCv(id: string, fallbackFilename?: string): Promise<void> {
+    await downloadAuthenticatedFile(`/cvs/${id}/download`, fallbackFilename || 'cv.pdf');
+  },
+
   getDownloadUrl(id: string): string {
-    return `/api/cvs/${id}/download`;
+    const base = (api.defaults.baseURL ?? '/api').replace(/\/+$/, '');
+    return `${base}/cvs/${id}/download`;
   },
 };
-

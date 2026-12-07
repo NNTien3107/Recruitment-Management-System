@@ -110,6 +110,20 @@ describe('LocalStorageService', () => {
       );
     });
 
+    it('ưu tiên dùng options.extension đã xác thực thay vì phần mở rộng giả mạo của client', async () => {
+      const fileData = {
+        buffer: Buffer.from('%PDF-1.4 fake exe name'),
+        originalname: 'dangerous.exe',
+        mimetype: 'application/pdf',
+      };
+
+      const result = await service.upload(fileData, { folder: 'cvs', extension: '.pdf' });
+
+      expect(result.filename).toMatch(/^[0-9a-f-]{36}\.pdf$/);
+      expect(result.key).toMatch(/^cvs\/[0-9a-f-]{36}\.pdf$/);
+      expect(fs.existsSync(result.path)).toBe(true);
+    });
+
     it('hỗ trợ customFilename nếu được cung cấp và làm sạch tên file', async () => {
       const fileData = {
         buffer: Buffer.from('data'),

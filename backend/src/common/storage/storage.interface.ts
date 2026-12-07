@@ -12,6 +12,12 @@ export interface UploadFileOptions {
    * Nếu không cung cấp, hệ thống tự động sinh tên file ngẫu nhiên (UUIDv4 + phần mở rộng gốc).
    */
   customFilename?: string;
+
+  /**
+   * Phần mở rộng file đã được xác thực từ nội dung thực tế (ví dụ: '.pdf', '.docx').
+   * Nếu cung cấp, hệ thống ưu tiên dùng phần mở rộng này thay vì lấy từ originalname do client gửi.
+   */
+  extension?: string;
 }
 
 export interface UploadFileInput {

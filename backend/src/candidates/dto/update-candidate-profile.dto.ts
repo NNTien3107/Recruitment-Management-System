@@ -1,72 +1,110 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsArray, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsArray,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
+
+const trimString = ({ value }: { value: unknown }): unknown =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class ExperienceItemDto {
-  @ApiPropertyOptional({ example: 'Công ty Công nghệ ABC' })
+  @ApiProperty({ example: 'Công ty Công nghệ ABC' })
+  @Transform(trimString)
   @IsString()
+  @IsNotEmpty({ message: 'Tên công ty trong mục kinh nghiệm không được để trống' })
+  @MaxLength(200)
   company: string;
 
-  @ApiPropertyOptional({ example: 'Frontend Developer' })
+  @ApiProperty({ example: 'Frontend Developer' })
+  @Transform(trimString)
   @IsString()
+  @IsNotEmpty({ message: 'Vị trí công việc trong mục kinh nghiệm không được để trống' })
+  @MaxLength(200)
   position: string;
 
-  @ApiPropertyOptional({ example: '01/2024' })
+  @ApiProperty({ example: '01/2024' })
+  @Transform(trimString)
   @IsString()
+  @IsNotEmpty({ message: 'Thời gian bắt đầu trong mục kinh nghiệm không được để trống' })
+  @MaxLength(50)
   startDate: string;
 
   @ApiPropertyOptional({ example: 'Hiện tại' })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
+  @MaxLength(50)
   endDate?: string;
 
   @ApiPropertyOptional({ example: 'Phát triển giao diện ứng dụng quản lý với React' })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
+  @MaxLength(2000)
   description?: string;
 }
 
 export class EducationItemDto {
-  @ApiPropertyOptional({ example: 'Đại học Bách Khoa' })
+  @ApiProperty({ example: 'Đại học Bách Khoa' })
+  @Transform(trimString)
   @IsString()
+  @IsNotEmpty({ message: 'Tên trường trong mục học vấn không được để trống' })
+  @MaxLength(200)
   school: string;
 
   @ApiPropertyOptional({ example: 'Cử nhân' })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
+  @MaxLength(200)
   degree?: string;
 
   @ApiPropertyOptional({ example: 'Công nghệ thông tin' })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
+  @MaxLength(200)
   major?: string;
 
   @ApiPropertyOptional({ example: '2020' })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
+  @MaxLength(50)
   startDate?: string;
 
   @ApiPropertyOptional({ example: '2024' })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
+  @MaxLength(50)
   endDate?: string;
 }
 
 export class UpdateCandidateProfileDto {
   @ApiPropertyOptional({ description: 'Họ và tên ứng viên', example: 'Nguyễn Văn A' })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
+  @IsNotEmpty({ message: 'Họ và tên không được để trống' })
   @MaxLength(100)
   fullName?: string;
 
   @ApiPropertyOptional({ description: 'Số điện thoại liên hệ', example: '0987654321' })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(20)
   phone?: string;
 
   @ApiPropertyOptional({ description: 'Địa chỉ nơi ở', example: 'Cầu Giấy, Hà Nội' })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(255)
   address?: string;
@@ -76,6 +114,7 @@ export class UpdateCandidateProfileDto {
     example: 'Backend NodeJS Developer',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(100)
   title?: string;
@@ -85,6 +124,7 @@ export class UpdateCandidateProfileDto {
     example: 'Lập trình viên đam mê kiến trúc backend, có kinh nghiệm với NestJS và PostgreSQL',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   bio?: string;
 
@@ -123,6 +163,7 @@ export class UpdateCandidateProfileDto {
     example: 'https://example.com/avatar.jpg',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   avatarUrl?: string;
 }

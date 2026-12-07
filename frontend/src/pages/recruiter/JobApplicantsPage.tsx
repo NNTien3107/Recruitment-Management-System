@@ -1,11 +1,22 @@
+import axios from 'axios';
 import React, { useCallback, useEffect, useState } from 'react';
 import { applicationApi } from '../../api/applicationApi';
-import type {
-  ApplicationItem,
-  ApplicationStatus,
-} from '../../api/applicationApi';
+import type { ApplicationItem, ApplicationStatus } from '../../api/applicationApi';
+import type { EducationItem, ExperienceItem } from '../../api/candidateApi';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { getErrorMessage } from '../../lib/errors';
+
+function resolveErrorText(err: unknown): string {
+  if (axios.isAxiosError(err)) {
+    return getErrorMessage(err);
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return 'Đã có lỗi xảy ra, vui lòng thử lại';
+}
+
 // Các trạng thái tiếp theo hợp lệ theo state machine
 const ALLOWED_TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
   APPLIED: ['REVIEWING', 'REJECTED', 'WITHDRAWN'],
@@ -28,14 +39,15 @@ const STATUS_LABELS: Record<ApplicationStatus, string> = {
 };
 
 export const JobApplicantsPage: React.FC = () => {
-  const [jobId, setJobId] = useState('00000000-0000-0000-0000-000000000010');
+  const [jobId, setJobId] = useState(
+    () => new URLSearchParams(window.location.search).get('jobId') || '',
+  );
   const [applicants, setApplicants] = useState<ApplicationItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [downloadingAppId, setDownloadingAppId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | ''>('');
   const [keyword, setKeyword] = useState('');
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
-    null,
-  );
+  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Detail Modal state (UC17)
   const [selectedApp, setSelectedApp] = useState<ApplicationItem | null>(null);
@@ -58,8 +70,10 @@ export const JobApplicantsPage: React.FC = () => {
       });
       setApplicants(res.data);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setMessage({ type: 'error', text: `Không thể tải danh sách ứng viên: ${msg}` });
+      setMessage({
+        type: 'error',
+        text: `Không thể tải danh sách ứng viên: ${resolveErrorText(err)}`,
+      });
       setApplicants([]);
     } finally {
       setLoading(false);
@@ -71,6 +85,28 @@ export const JobApplicantsPage: React.FC = () => {
       void Promise.resolve().then(loadApplicants);
     }
   }, [jobId, loadApplicants]);
+
+  const handleViewDetail = async (app: ApplicationItem) => {
+    setSelectedApp(app);
+    try {
+      const detail = await applicationApi.getRecruiterApplicationDetail(app.id);
+      setSelectedApp(detail);
+    } catch {
+      // Giữ thông tin hiện có từ danh sách nếu gọi chi tiết gặp lỗi tạm thời
+    }
+  };
+
+  const handleDownloadCv = async (app: ApplicationItem) => {
+    try {
+      setDownloadingAppId(app.id);
+      setMessage(null);
+      await applicationApi.downloadApplicantCv(app.id, app.cv?.originalName);
+    } catch (err: unknown) {
+      setMessage({ type: 'error', text: `Không thể tải CV ứng viên: ${resolveErrorText(err)}` });
+    } finally {
+      setDownloadingAppId(null);
+    }
+  };
 
   const handleOpenStatusModal = (app: ApplicationItem) => {
     setStatusModalApp(app);
@@ -96,12 +132,19 @@ export const JobApplicantsPage: React.FC = () => {
       setStatusModalApp(null);
       await loadApplicants();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      alert(`Lỗi khi đổi trạng thái: ${msg}`);
+      alert(`Lỗi khi đổi trạng thái: ${resolveErrorText(err)}`);
     } finally {
       setUpdatingStatus(false);
     }
   };
+
+  const selectedProfile = selectedApp?.candidate?.candidateProfile;
+  const selectedExperience: ExperienceItem[] = Array.isArray(selectedProfile?.experience)
+    ? selectedProfile.experience
+    : [];
+  const selectedEducation: EducationItem[] = Array.isArray(selectedProfile?.education)
+    ? selectedProfile.education
+    : [];
 
   return (
     <div style={{ maxWidth: '1150px', margin: '32px auto', padding: '0 20px' }}>
@@ -110,7 +153,8 @@ export const JobApplicantsPage: React.FC = () => {
           Quản lý ứng viên phía Nhà tuyển dụng (UC16, UC17, UC18)
         </h1>
         <p style={{ color: '#6b7280', fontSize: '14px', margin: 0 }}>
-          Xem danh sách ứng viên theo tin tuyển dụng, xem chi tiết hồ sơ, tải file CV và chuyển đổi trạng thái hồ sơ.
+          Xem danh sách ứng viên theo tin tuyển dụng, xem chi tiết hồ sơ, tải file CV và chuyển đổi
+          trạng thái hồ sơ.
         </p>
       </div>
 
@@ -143,7 +187,15 @@ export const JobApplicantsPage: React.FC = () => {
       >
         <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr auto auto', gap: '12px' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#4b5563', marginBottom: '4px' }}>
+            <label
+              style={{
+                display: 'block',
+                fontSize: '13px',
+                fontWeight: '500',
+                color: '#4b5563',
+                marginBottom: '4px',
+              }}
+            >
               Mã tin tuyển dụng (Job ID) *
             </label>
             <input
@@ -163,7 +215,15 @@ export const JobApplicantsPage: React.FC = () => {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#4b5563', marginBottom: '4px' }}>
+            <label
+              style={{
+                display: 'block',
+                fontSize: '13px',
+                fontWeight: '500',
+                color: '#4b5563',
+                marginBottom: '4px',
+              }}
+            >
               Tìm kiếm ứng viên
             </label>
             <input
@@ -171,7 +231,7 @@ export const JobApplicantsPage: React.FC = () => {
               placeholder="Tên hoặc email ứng viên..."
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && loadApplicants()}
+              onKeyDown={(e) => e.key === 'Enter' && void loadApplicants()}
               style={{
                 width: '100%',
                 padding: '8px 12px',
@@ -184,7 +244,15 @@ export const JobApplicantsPage: React.FC = () => {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', color: '#4b5563', marginBottom: '4px' }}>
+            <label
+              style={{
+                display: 'block',
+                fontSize: '13px',
+                fontWeight: '500',
+                color: '#4b5563',
+                marginBottom: '4px',
+              }}
+            >
               Trạng thái
             </label>
             <select
@@ -212,7 +280,7 @@ export const JobApplicantsPage: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
             <button
               type="button"
-              onClick={loadApplicants}
+              onClick={() => void loadApplicants()}
               style={{
                 backgroundColor: '#2563eb',
                 color: '#ffffff',
@@ -250,8 +318,21 @@ export const JobApplicantsPage: React.FC = () => {
             Chưa có ứng viên nào nộp hồ sơ cho tin tuyển dụng này hoặc không tìm thấy dữ liệu.
           </div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '14px' }}>
-            <thead style={{ backgroundColor: '#f9fafb', borderBottom: '1px solid #e5e7eb', color: '#4b5563' }}>
+          <table
+            style={{
+              width: '100%',
+              borderCollapse: 'collapse',
+              textAlign: 'left',
+              fontSize: '14px',
+            }}
+          >
+            <thead
+              style={{
+                backgroundColor: '#f9fafb',
+                borderBottom: '1px solid #e5e7eb',
+                color: '#4b5563',
+              }}
+            >
               <tr>
                 <th style={{ padding: '14px 20px' }}>Ứng viên</th>
                 <th style={{ padding: '14px 20px' }}>Chức danh hồ sơ</th>
@@ -279,21 +360,26 @@ export const JobApplicantsPage: React.FC = () => {
                     {new Date(app.createdAt).toLocaleDateString()}
                   </td>
                   <td style={{ padding: '16px 20px' }}>
-                    <a
-                      href={applicationApi.getApplicantCvDownloadUrl(app.id)}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      disabled={downloadingAppId === app.id}
+                      onClick={() => void handleDownloadCv(app)}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '6px',
                         color: '#2563eb',
-                        textDecoration: 'none',
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        fontSize: '14px',
                         fontWeight: '500',
+                        cursor: downloadingAppId === app.id ? 'not-allowed' : 'pointer',
+                        opacity: downloadingAppId === app.id ? 0.7 : 1,
                       }}
                     >
-                      📄 Tải CV
-                    </a>
+                      📄 {downloadingAppId === app.id ? 'Đang tải...' : 'Tải CV'}
+                    </button>
                   </td>
                   <td style={{ padding: '16px 20px' }}>
                     <StatusBadge status={app.status} />
@@ -302,7 +388,7 @@ export const JobApplicantsPage: React.FC = () => {
                     <div style={{ display: 'inline-flex', gap: '8px' }}>
                       <button
                         type="button"
-                        onClick={() => setSelectedApp(app)}
+                        onClick={() => void handleViewDetail(app)}
                         style={{
                           backgroundColor: '#eff6ff',
                           color: '#2563eb',
@@ -352,58 +438,107 @@ export const JobApplicantsPage: React.FC = () => {
           title="Chi tiết hồ sơ ứng viên (UC17)"
           maxWidth="700px"
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              marginBottom: '20px',
+            }}
+          >
             <div>
               <div style={{ fontSize: '20px', fontWeight: '700', color: '#111827' }}>
                 {selectedApp.candidate?.fullName}
               </div>
+              {selectedProfile?.title && (
+                <div
+                  style={{
+                    fontSize: '14px',
+                    fontWeight: '600',
+                    color: '#2563eb',
+                    marginTop: '2px',
+                  }}
+                >
+                  {selectedProfile.title}
+                </div>
+              )}
               <div style={{ fontSize: '14px', color: '#6b7280', marginTop: '2px' }}>
-                {selectedApp.candidate?.email} • {selectedApp.candidate?.candidateProfile?.phone || 'Chưa có SĐT'}
+                {selectedApp.candidate?.email} • {selectedProfile?.phone || 'Chưa có SĐT'}
               </div>
-              {selectedApp.candidate?.candidateProfile?.address && (
+              {selectedProfile?.address && (
                 <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '2px' }}>
-                  Địa chỉ: {selectedApp.candidate.candidateProfile.address}
+                  Địa chỉ: {selectedProfile.address}
                 </div>
               )}
             </div>
 
-            <a
-              href={applicationApi.getApplicantCvDownloadUrl(selectedApp.id)}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              disabled={downloadingAppId === selectedApp.id}
+              onClick={() => void handleDownloadCv(selectedApp)}
               style={{
                 backgroundColor: '#2563eb',
                 color: '#fff',
+                border: 'none',
                 padding: '8px 16px',
                 borderRadius: '8px',
-                textDecoration: 'none',
                 fontSize: '13px',
                 fontWeight: '600',
+                cursor: downloadingAppId === selectedApp.id ? 'not-allowed' : 'pointer',
+                opacity: downloadingAppId === selectedApp.id ? 0.7 : 1,
               }}
             >
-              Tải CV ứng viên
-            </a>
+              {downloadingAppId === selectedApp.id ? 'Đang tải CV...' : 'Tải CV ứng viên'}
+            </button>
           </div>
 
-          {selectedApp.candidate?.candidateProfile?.bio && (
-            <div style={{ backgroundColor: '#f9fafb', padding: '14px', borderRadius: '8px', marginBottom: '16px' }}>
-              <div style={{ fontSize: '12px', fontWeight: '600', color: '#6b7280', textTransform: 'uppercase' }}>
+          {selectedProfile?.bio && (
+            <div
+              style={{
+                backgroundColor: '#f9fafb',
+                padding: '14px',
+                borderRadius: '8px',
+                marginBottom: '16px',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '12px',
+                  fontWeight: '600',
+                  color: '#6b7280',
+                  textTransform: 'uppercase',
+                }}
+              >
                 Giới thiệu bản thân
               </div>
-              <p style={{ margin: '6px 0 0 0', fontSize: '14px', color: '#374151' }}>
-                {selectedApp.candidate.candidateProfile.bio}
+              <p
+                style={{
+                  margin: '6px 0 0 0',
+                  fontSize: '14px',
+                  color: '#374151',
+                  whiteSpace: 'pre-wrap',
+                }}
+              >
+                {selectedProfile.bio}
               </p>
             </div>
           )}
 
           {/* Kỹ năng */}
-          {selectedApp.candidate?.candidateProfile?.skills && selectedApp.candidate.candidateProfile.skills.length > 0 && (
+          {Array.isArray(selectedProfile?.skills) && selectedProfile.skills.length > 0 && (
             <div style={{ marginBottom: '16px' }}>
-              <div style={{ fontSize: '13px', fontWeight: '600', color: '#4b5563', marginBottom: '8px' }}>
+              <div
+                style={{
+                  fontSize: '13px',
+                  fontWeight: '600',
+                  color: '#4b5563',
+                  marginBottom: '8px',
+                }}
+              >
                 Kỹ năng chuyên môn
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {selectedApp.candidate.candidateProfile.skills.map((skill) => (
+                {selectedProfile.skills.map((skill) => (
                   <span
                     key={skill}
                     style={{
@@ -421,13 +556,126 @@ export const JobApplicantsPage: React.FC = () => {
             </div>
           )}
 
+          {/* Kinh nghiệm làm việc */}
+          {selectedExperience.length > 0 && (
+            <div style={{ marginBottom: '16px' }}>
+              <div
+                style={{
+                  fontSize: '13px',
+                  fontWeight: '600',
+                  color: '#4b5563',
+                  marginBottom: '8px',
+                }}
+              >
+                Kinh nghiệm làm việc
+              </div>
+              <div style={{ display: 'grid', gap: '8px' }}>
+                {selectedExperience.map((exp, idx) => (
+                  <div
+                    key={`${exp.company}-${idx}`}
+                    style={{
+                      backgroundColor: '#f9fafb',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #e5e7eb',
+                    }}
+                  >
+                    <div style={{ fontSize: '14px', fontWeight: '600', color: '#111827' }}>
+                      {exp.position} — {exp.company}
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>
+                      {[exp.startDate, exp.endDate].filter(Boolean).join(' - ')}
+                    </div>
+                    {exp.description && (
+                      <div
+                        style={{
+                          fontSize: '13px',
+                          color: '#374151',
+                          marginTop: '4px',
+                          whiteSpace: 'pre-wrap',
+                        }}
+                      >
+                        {exp.description}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Quá trình học vấn */}
+          {selectedEducation.length > 0 && (
+            <div style={{ marginBottom: '16px' }}>
+              <div
+                style={{
+                  fontSize: '13px',
+                  fontWeight: '600',
+                  color: '#4b5563',
+                  marginBottom: '8px',
+                }}
+              >
+                Quá trình học vấn
+              </div>
+              <div style={{ display: 'grid', gap: '8px' }}>
+                {selectedEducation.map((edu, idx) => (
+                  <div
+                    key={`${edu.school}-${idx}`}
+                    style={{
+                      backgroundColor: '#f9fafb',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #e5e7eb',
+                    }}
+                  >
+                    <div style={{ fontSize: '14px', fontWeight: '600', color: '#111827' }}>
+                      {edu.school}
+                    </div>
+                    {(edu.degree || edu.major) && (
+                      <div style={{ fontSize: '13px', color: '#374151', marginTop: '2px' }}>
+                        {[edu.degree, edu.major].filter(Boolean).join(' • ')}
+                      </div>
+                    )}
+                    {(edu.startDate || edu.endDate) && (
+                      <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px' }}>
+                        Niên khóa: {[edu.startDate, edu.endDate].filter(Boolean).join(' - ')}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Cover Letter */}
           {selectedApp.coverLetter && (
-            <div style={{ backgroundColor: '#fefce8', padding: '14px', borderRadius: '8px', marginBottom: '20px', border: '1px solid #fef08a' }}>
-              <div style={{ fontSize: '12px', fontWeight: '600', color: '#a16207', textTransform: 'uppercase' }}>
+            <div
+              style={{
+                backgroundColor: '#fefce8',
+                padding: '14px',
+                borderRadius: '8px',
+                marginBottom: '20px',
+                border: '1px solid #fef08a',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '12px',
+                  fontWeight: '600',
+                  color: '#a16207',
+                  textTransform: 'uppercase',
+                }}
+              >
                 Thư ngỏ / Lời nhắn ứng tuyển
               </div>
-              <p style={{ margin: '6px 0 0 0', fontSize: '14px', color: '#713f12', whiteSpace: 'pre-wrap' }}>
+              <p
+                style={{
+                  margin: '6px 0 0 0',
+                  fontSize: '14px',
+                  color: '#713f12',
+                  whiteSpace: 'pre-wrap',
+                }}
+              >
                 {selectedApp.coverLetter}
               </p>
             </div>
@@ -435,7 +683,14 @@ export const JobApplicantsPage: React.FC = () => {
 
           {/* Lịch sử trạng thái */}
           <div>
-            <div style={{ fontSize: '14px', fontWeight: '600', color: '#374151', marginBottom: '12px' }}>
+            <div
+              style={{
+                fontSize: '14px',
+                fontWeight: '600',
+                color: '#374151',
+                marginBottom: '12px',
+              }}
+            >
               Tiến trình xử lý hồ sơ
             </div>
             <div style={{ paddingLeft: '16px', borderLeft: '2px solid #e5e7eb' }}>
@@ -477,7 +732,15 @@ export const JobApplicantsPage: React.FC = () => {
             </div>
 
             <div style={{ marginBottom: '16px' }}>
-              <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>
+              <label
+                style={{
+                  display: 'block',
+                  fontSize: '14px',
+                  fontWeight: '500',
+                  color: '#374151',
+                  marginBottom: '6px',
+                }}
+              >
                 Chuyển sang trạng thái tiếp theo *
               </label>
               <select
@@ -503,7 +766,15 @@ export const JobApplicantsPage: React.FC = () => {
             </div>
 
             <div style={{ marginBottom: '20px' }}>
-              <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>
+              <label
+                style={{
+                  display: 'block',
+                  fontSize: '14px',
+                  fontWeight: '500',
+                  color: '#374151',
+                  marginBottom: '6px',
+                }}
+              >
                 Ghi chú / Lý do thay đổi (được lưu vào lịch sử)
               </label>
               <textarea
@@ -559,4 +830,3 @@ export const JobApplicantsPage: React.FC = () => {
     </div>
   );
 };
-

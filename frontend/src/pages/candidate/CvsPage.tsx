@@ -1,18 +1,31 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import axios from 'axios';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { cvApi } from '../../api/cvApi';
 import type { CvItem } from '../../api/cvApi';
+import { getErrorMessage } from '../../lib/errors';
+
+function resolveErrorText(err: unknown): string {
+  if (axios.isAxiosError(err)) {
+    return getErrorMessage(err);
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return 'Đã có lỗi xảy ra, vui lòng thử lại';
+}
+
 export const CvsPage: React.FC = () => {
   const [cvs, setCvs] = useState<CvItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
-    null,
-  );
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Upload Form states
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [cvName, setCvName] = useState('');
   const [isDefault, setIsDefault] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadCvs = useCallback(async () => {
     try {
@@ -20,8 +33,7 @@ export const CvsPage: React.FC = () => {
       const data = await cvApi.getCvs();
       setCvs(data);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setMessage({ type: 'error', text: `Lỗi tải danh sách CV: ${msg}` });
+      setMessage({ type: 'error', text: `Lỗi tải danh sách CV: ${resolveErrorText(err)}` });
     } finally {
       setLoading(false);
     }
@@ -39,25 +51,28 @@ export const CvsPage: React.FC = () => {
       if (file.size > 5 * 1024 * 1024) {
         setMessage({ type: 'error', text: 'Kích thước file không được vượt quá 5MB' });
         setSelectedFile(null);
+        e.target.value = '';
         return;
       }
 
-      // Kiểm tra định dạng đuôi file
-      const ext = file.name.split('.').pop()?.toLowerCase();
-      if (ext !== 'pdf' && ext !== 'docx' && ext !== 'doc') {
+      // Kiểm tra định dạng đuôi file (chỉ nhận PDF hoặc DOCX theo UC08 / FR-09)
+      const hasExtension = file.name.includes('.');
+      const ext = hasExtension ? file.name.split('.').pop()?.toLowerCase() : '';
+      if (ext !== 'pdf' && ext !== 'docx') {
         setMessage({
           type: 'error',
-          text: 'Chỉ chấp nhận file định dạng PDF hoặc Word (.docx, .doc)',
+          text: 'Chỉ chấp nhận file định dạng PDF hoặc DOCX',
         });
         setSelectedFile(null);
+        e.target.value = '';
         return;
       }
 
       setMessage(null);
       setSelectedFile(file);
-      if (!cvName) {
-        // Tự động gợi ý tên từ tên file
-        setCvName(file.name.replace(/\.[^/.]+$/, ''));
+      if (!cvName.trim()) {
+        // Tự động gợi ý tên từ tên file tiếng Việt (chuẩn hóa NFC)
+        setCvName(file.name.normalize('NFC').replace(/\.[^/.]+$/, ''));
       }
     }
   };
@@ -72,15 +87,17 @@ export const CvsPage: React.FC = () => {
     try {
       setUploading(true);
       setMessage(null);
-      await cvApi.uploadCv(selectedFile, cvName, isDefault);
+      await cvApi.uploadCv(selectedFile, cvName.trim() || undefined, isDefault);
       setMessage({ type: 'success', text: 'Tải lên CV thành công!' });
       setSelectedFile(null);
       setCvName('');
       setIsDefault(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
       await loadCvs();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setMessage({ type: 'error', text: `Lỗi khi upload CV: ${msg}` });
+      setMessage({ type: 'error', text: `Lỗi khi upload CV: ${resolveErrorText(err)}` });
     } finally {
       setUploading(false);
     }
@@ -88,11 +105,23 @@ export const CvsPage: React.FC = () => {
 
   const handleSetDefault = async (id: string) => {
     try {
+      setMessage(null);
       await cvApi.setDefault(id);
       await loadCvs();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setMessage({ type: 'error', text: `Không thể đặt làm mặc định: ${msg}` });
+      setMessage({ type: 'error', text: `Không thể đặt làm mặc định: ${resolveErrorText(err)}` });
+    }
+  };
+
+  const handleDownload = async (cv: CvItem) => {
+    try {
+      setDownloadingId(cv.id);
+      setMessage(null);
+      await cvApi.downloadCv(cv.id, cv.originalName);
+    } catch (err: unknown) {
+      setMessage({ type: 'error', text: `Không thể tải xuống CV: ${resolveErrorText(err)}` });
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -100,12 +129,12 @@ export const CvsPage: React.FC = () => {
     if (!window.confirm(`Bạn có chắc chắn muốn xóa "${name}"?`)) return;
 
     try {
+      setMessage(null);
       await cvApi.deleteCv(id);
       setMessage({ type: 'success', text: 'Đã xóa CV thành công' });
       await loadCvs();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setMessage({ type: 'error', text: `Không thể xóa CV: ${msg}` });
+      setMessage({ type: 'error', text: `Không thể xóa CV: ${resolveErrorText(err)}` });
     }
   };
 
@@ -122,7 +151,8 @@ export const CvsPage: React.FC = () => {
           Upload và quản lý CV (UC08)
         </h1>
         <p style={{ color: '#6b7280', fontSize: '14px', margin: 0 }}>
-          Hỗ trợ định dạng PDF, DOCX (tối đa 5MB). File được lưu trữ bảo mật và mã hóa tên ngẫu nhiên.
+          Hỗ trợ định dạng PDF, DOCX (tối đa 5MB). File được lưu trữ bảo mật và mã hóa tên ngẫu
+          nhiên.
         </p>
       </div>
 
@@ -168,12 +198,13 @@ export const CvsPage: React.FC = () => {
               cursor: 'pointer',
               marginBottom: '16px',
             }}
-            onClick={() => document.getElementById('cv-file-input')?.click()}
+            onClick={() => fileInputRef.current?.click()}
           >
             <input
+              ref={fileInputRef}
               id="cv-file-input"
               type="file"
-              accept=".pdf,.docx,.doc"
+              accept=".pdf,.docx"
               onChange={handleFileChange}
               style={{ display: 'none' }}
             />
@@ -186,11 +217,18 @@ export const CvsPage: React.FC = () => {
               )}
             </div>
             <div style={{ fontSize: '13px', color: '#64748b', marginTop: '4px' }}>
-              Chỉ chấp nhận file PDF hoặc Word (tối đa 5MB)
+              Chỉ chấp nhận file PDF hoặc DOCX (tối đa 5MB)
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '16px', alignItems: 'center' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr auto',
+              gap: '16px',
+              alignItems: 'center',
+            }}
+          >
             <input
               type="text"
               placeholder="Tên gợi nhớ cho CV (VD: CV Tiếng Anh 2026)"
@@ -205,7 +243,15 @@ export const CvsPage: React.FC = () => {
               }}
             />
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', cursor: 'pointer' }}>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontSize: '14px',
+                cursor: 'pointer',
+              }}
+            >
               <input
                 type="checkbox"
                 checked={isDefault}
@@ -273,7 +319,9 @@ export const CvsPage: React.FC = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  boxShadow: cv.isDefault ? '0 2px 6px rgba(59,130,246,0.1)' : '0 1px 3px rgba(0,0,0,0.05)',
+                  boxShadow: cv.isDefault
+                    ? '0 2px 6px rgba(59,130,246,0.1)'
+                    : '0 1px 3px rgba(0,0,0,0.05)',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
@@ -325,7 +373,7 @@ export const CvsPage: React.FC = () => {
                   {!cv.isDefault && (
                     <button
                       type="button"
-                      onClick={() => handleSetDefault(cv.id)}
+                      onClick={() => void handleSetDefault(cv.id)}
                       style={{
                         padding: '6px 12px',
                         borderRadius: '6px',
@@ -340,10 +388,10 @@ export const CvsPage: React.FC = () => {
                     </button>
                   )}
 
-                  <a
-                    href={cvApi.getDownloadUrl(cv.id)}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button
+                    type="button"
+                    disabled={downloadingId === cv.id}
+                    onClick={() => void handleDownload(cv)}
                     style={{
                       padding: '6px 14px',
                       borderRadius: '6px',
@@ -352,15 +400,16 @@ export const CvsPage: React.FC = () => {
                       border: '1px solid #bfdbfe',
                       fontSize: '13px',
                       fontWeight: '500',
-                      textDecoration: 'none',
+                      cursor: downloadingId === cv.id ? 'not-allowed' : 'pointer',
+                      opacity: downloadingId === cv.id ? 0.7 : 1,
                     }}
                   >
-                    Tải về
-                  </a>
+                    {downloadingId === cv.id ? 'Đang tải...' : 'Tải về'}
+                  </button>
 
                   <button
                     type="button"
-                    onClick={() => handleDelete(cv.id, cv.name)}
+                    onClick={() => void handleDelete(cv.id, cv.name)}
                     style={{
                       padding: '6px 12px',
                       borderRadius: '6px',
@@ -382,4 +431,3 @@ export const CvsPage: React.FC = () => {
     </div>
   );
 };
-

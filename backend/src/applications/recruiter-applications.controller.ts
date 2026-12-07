@@ -14,6 +14,7 @@ import type { Response } from 'express';
 import { Role } from '@prisma/client';
 import { Auth } from '../auth/decorators/auth.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { streamStoredFile } from '../common/utils/file-response';
 import { ApplicationsService } from './applications.service';
 import { QueryApplicationsDto } from './dto/query-applications.dto';
 import { UpdateApplicationStatusDto } from './dto/update-application-status.dto';
@@ -70,14 +71,10 @@ export class RecruiterApplicationsController {
 
     const { cv, storedFile } = await this.applicationsService.downloadApplicantCv(id, recruiterId);
 
-    const safeFilename = encodeURIComponent(cv.originalName);
-    res.setHeader('Content-Type', cv.mimeType || 'application/octet-stream');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${safeFilename}"; filename*=UTF-8''${safeFilename}`,
-    );
-
-    storedFile.stream.pipe(res);
+    await streamStoredFile(res, storedFile, {
+      mimeType: cv.mimeType,
+      downloadName: cv.originalName,
+    });
   }
 
   @Patch('applications/:id/status')

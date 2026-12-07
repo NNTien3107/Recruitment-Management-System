@@ -1,16 +1,30 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import axios from 'axios';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { candidateApi } from '../../api/candidateApi';
 import type {
   CandidateProfileResponse,
   EducationItem,
   ExperienceItem,
 } from '../../api/candidateApi';
+import { AuthContext } from '../../features/auth/auth-context';
+import { getErrorMessage } from '../../lib/errors';
+
+function resolveErrorText(err: unknown): string {
+  if (axios.isAxiosError(err)) {
+    return getErrorMessage(err);
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return 'Đã có lỗi xảy ra, vui lòng thử lại';
+}
+
 export const ProfilePage: React.FC = () => {
+  const auth = useContext(AuthContext);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
-    null,
-  );
+  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Form states
   const [fullName, setFullName] = useState('');
@@ -24,26 +38,29 @@ export const ProfilePage: React.FC = () => {
   const [experience, setExperience] = useState<ExperienceItem[]>([]);
   const [education, setEducation] = useState<EducationItem[]>([]);
 
+  const syncFormWithResponse = useCallback((data: CandidateProfileResponse) => {
+    setFullName(data.fullName || '');
+    setEmail(data.email || '');
+    setPhone(data.profile?.phone || '');
+    setAddress(data.profile?.address || '');
+    setTitle(data.profile?.title || '');
+    setBio(data.profile?.bio || '');
+    setSkills(Array.isArray(data.profile?.skills) ? data.profile.skills : []);
+    setExperience(Array.isArray(data.profile?.experience) ? data.profile.experience : []);
+    setEducation(Array.isArray(data.profile?.education) ? data.profile.education : []);
+  }, []);
+
   const loadProfile = useCallback(async () => {
     try {
       setLoading(true);
       const data: CandidateProfileResponse = await candidateApi.getProfile();
-      setFullName(data.fullName || '');
-      setEmail(data.email || '');
-      setPhone(data.profile?.phone || '');
-      setAddress(data.profile?.address || '');
-      setTitle(data.profile?.title || '');
-      setBio(data.profile?.bio || '');
-      setSkills(data.profile?.skills || []);
-      setExperience(data.profile?.experience || []);
-      setEducation(data.profile?.education || []);
+      syncFormWithResponse(data);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setMessage({ type: 'error', text: `Không thể tải hồ sơ: ${msg}` });
+      setMessage({ type: 'error', text: `Không thể tải hồ sơ: ${resolveErrorText(err)}` });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [syncFormWithResponse]);
 
   useEffect(() => {
     void Promise.resolve().then(loadProfile);
@@ -52,8 +69,9 @@ export const ProfilePage: React.FC = () => {
   const handleAddSkill = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && skillsInput.trim()) {
       e.preventDefault();
-      if (!skills.includes(skillsInput.trim())) {
-        setSkills([...skills, skillsInput.trim()]);
+      const nextSkill = skillsInput.trim();
+      if (!skills.includes(nextSkill)) {
+        setSkills([...skills, nextSkill]);
       }
       setSkillsInput('');
     }
@@ -81,10 +99,7 @@ export const ProfilePage: React.FC = () => {
   };
 
   const handleAddEducation = () => {
-    setEducation([
-      ...education,
-      { school: '', degree: '', major: '', startDate: '', endDate: '' },
-    ]);
+    setEducation([...education, { school: '', degree: '', major: '', startDate: '', endDate: '' }]);
   };
 
   const handleUpdateEducation = (index: number, field: keyof EducationItem, value: string) => {
@@ -99,24 +114,88 @@ export const ProfilePage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setMessage(null);
 
-    try {
-      await candidateApi.updateProfile({
-        fullName,
-        phone,
-        address,
-        title,
-        bio,
-        skills,
-        experience,
-        education,
+    const trimmedFullName = fullName.trim();
+    if (!trimmedFullName) {
+      setMessage({ type: 'error', text: 'Họ và tên không được để trống.' });
+      return;
+    }
+
+    // Kiểm tra không cho phép lưu mục kinh nghiệm rỗng hoặc thiếu thông tin bắt buộc
+    const cleanedExperience: ExperienceItem[] = [];
+    for (let i = 0; i < experience.length; i++) {
+      const exp = experience[i];
+      const company = (exp.company || '').trim();
+      const position = (exp.position || '').trim();
+      const startDate = (exp.startDate || '').trim();
+      const endDate = (exp.endDate || '').trim();
+      const description = (exp.description || '').trim();
+
+      if (!company || !position || !startDate) {
+        setMessage({
+          type: 'error',
+          text: `Kinh nghiệm #${i + 1}: Vui lòng nhập đầy đủ Tên công ty, Vị trí đảm nhiệm và Thời gian bắt đầu (hoặc bấm Xóa nếu không sử dụng).`,
+        });
+        return;
+      }
+
+      cleanedExperience.push({
+        company,
+        position,
+        startDate,
+        endDate,
+        description,
       });
+    }
+
+    // Kiểm tra không cho phép lưu mục học vấn rỗng hoặc thiếu tên trường
+    const cleanedEducation: EducationItem[] = [];
+    for (let i = 0; i < education.length; i++) {
+      const edu = education[i];
+      const school = (edu.school || '').trim();
+      const degree = (edu.degree || '').trim();
+      const major = (edu.major || '').trim();
+      const startDate = (edu.startDate || '').trim();
+      const endDate = (edu.endDate || '').trim();
+
+      if (!school) {
+        setMessage({
+          type: 'error',
+          text: `Học vấn #${i + 1}: Vui lòng nhập Tên trường đào tạo (hoặc bấm Xóa nếu không sử dụng).`,
+        });
+        return;
+      }
+
+      cleanedEducation.push({
+        school,
+        degree,
+        major,
+        startDate,
+        endDate,
+      });
+    }
+
+    setSaving(true);
+    try {
+      const updated = await candidateApi.updateProfile({
+        fullName: trimmedFullName,
+        phone: phone.trim(),
+        address: address.trim(),
+        title: title.trim(),
+        bio: bio.trim(),
+        skills: skills.map((s) => s.trim()).filter(Boolean),
+        experience: cleanedExperience,
+        education: cleanedEducation,
+      });
+
+      // Đồng bộ lại state của form và thông tin người dùng trên thanh điều hướng (AuthContext)
+      syncFormWithResponse(updated);
+      auth?.updateUser?.({ fullName: updated.fullName });
+
       setMessage({ type: 'success', text: 'Cập nhật hồ sơ cá nhân thành công!' });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setMessage({ type: 'error', text: `Lỗi khi lưu hồ sơ: ${msg}` });
+      setMessage({ type: 'error', text: `Lỗi khi lưu hồ sơ: ${resolveErrorText(err)}` });
     } finally {
       setSaving(false);
     }
@@ -163,6 +242,7 @@ export const ProfilePage: React.FC = () => {
 
       {message && (
         <div
+          role={message.type === 'error' ? 'alert' : 'status'}
           style={{
             padding: '12px 16px',
             borderRadius: '8px',
@@ -177,7 +257,7 @@ export const ProfilePage: React.FC = () => {
         </div>
       )}
 
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={(e) => void handleSubmit(e)}>
         {/* Thông tin cơ bản */}
         <div style={sectionStyle}>
           <h2 style={{ fontSize: '18px', fontWeight: '600', color: '#111827', marginTop: 0 }}>
@@ -192,6 +272,7 @@ export const ProfilePage: React.FC = () => {
               <input
                 type="text"
                 required
+                aria-label="Họ và tên"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 style={inputStyle}
@@ -203,13 +284,21 @@ export const ProfilePage: React.FC = () => {
               <input
                 type="email"
                 disabled
+                aria-label="Email"
                 value={email}
                 style={{ ...inputStyle, backgroundColor: '#f9fafb', color: '#6b7280' }}
               />
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginTop: '16px' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '16px',
+              marginTop: '16px',
+            }}
+          >
             <div>
               <label style={{ fontSize: '14px', fontWeight: '500', color: '#374151' }}>
                 Số điện thoại
@@ -268,7 +357,10 @@ export const ProfilePage: React.FC = () => {
             2. Kỹ năng chuyên môn
           </h2>
           <label style={{ fontSize: '14px', color: '#6b7280' }}>
-            Nhập tên kỹ năng và nhấn <kbd style={{ padding: '2px 6px', background: '#e5e7eb', borderRadius: '4px' }}>Enter</kbd>
+            Nhập tên kỹ năng và nhấn{' '}
+            <kbd style={{ padding: '2px 6px', background: '#e5e7eb', borderRadius: '4px' }}>
+              Enter
+            </kbd>
           </label>
           <input
             type="text"
@@ -316,7 +408,14 @@ export const ProfilePage: React.FC = () => {
 
         {/* Kinh nghiệm làm việc */}
         <div style={sectionStyle}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '16px',
+            }}
+          >
             <h2 style={{ fontSize: '18px', fontWeight: '600', color: '#111827', margin: 0 }}>
               3. Kinh nghiệm làm việc
             </h2>
@@ -356,33 +455,53 @@ export const ProfilePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleRemoveExperience(idx)}
-                  style={{ color: '#ef4444', border: 'none', background: 'none', cursor: 'pointer', fontSize: '13px' }}
+                  style={{
+                    color: '#ef4444',
+                    border: 'none',
+                    background: 'none',
+                    cursor: 'pointer',
+                    fontSize: '13px',
+                  }}
                 >
                   Xóa
                 </button>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '10px' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: '12px',
+                  marginTop: '10px',
+                }}
+              >
                 <input
                   type="text"
-                  placeholder="Tên công ty"
+                  placeholder="Tên công ty *"
                   value={exp.company}
                   onChange={(e) => handleUpdateExperience(idx, 'company', e.target.value)}
                   style={inputStyle}
                 />
                 <input
                   type="text"
-                  placeholder="Vị trí đảm nhiệm"
+                  placeholder="Vị trí đảm nhiệm *"
                   value={exp.position}
                   onChange={(e) => handleUpdateExperience(idx, 'position', e.target.value)}
                   style={inputStyle}
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '10px' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: '12px',
+                  marginTop: '10px',
+                }}
+              >
                 <input
                   type="text"
-                  placeholder="Bắt đầu (VD: 01/2023)"
+                  placeholder="Bắt đầu * (VD: 01/2023)"
                   value={exp.startDate}
                   onChange={(e) => handleUpdateExperience(idx, 'startDate', e.target.value)}
                   style={inputStyle}
@@ -409,7 +528,14 @@ export const ProfilePage: React.FC = () => {
 
         {/* Học vấn */}
         <div style={sectionStyle}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '16px',
+            }}
+          >
             <h2 style={{ fontSize: '18px', fontWeight: '600', color: '#111827', margin: 0 }}>
               4. Quá trình học vấn
             </h2>
@@ -449,16 +575,29 @@ export const ProfilePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleRemoveEducation(idx)}
-                  style={{ color: '#ef4444', border: 'none', background: 'none', cursor: 'pointer', fontSize: '13px' }}
+                  style={{
+                    color: '#ef4444',
+                    border: 'none',
+                    background: 'none',
+                    cursor: 'pointer',
+                    fontSize: '13px',
+                  }}
                 >
                   Xóa
                 </button>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '10px' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: '12px',
+                  marginTop: '10px',
+                }}
+              >
                 <input
                   type="text"
-                  placeholder="Trường đại học / Cao đẳng"
+                  placeholder="Trường đại học / Cao đẳng *"
                   value={edu.school}
                   onChange={(e) => handleUpdateEducation(idx, 'school', e.target.value)}
                   style={inputStyle}
@@ -472,7 +611,7 @@ export const ProfilePage: React.FC = () => {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '10px' }}>
+              <div style={{ marginTop: '10px' }}>
                 <input
                   type="text"
                   placeholder="Chuyên ngành đào tạo"
@@ -480,11 +619,28 @@ export const ProfilePage: React.FC = () => {
                   onChange={(e) => handleUpdateEducation(idx, 'major', e.target.value)}
                   style={inputStyle}
                 />
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: '12px',
+                  marginTop: '10px',
+                }}
+              >
                 <input
                   type="text"
-                  placeholder="Niên khóa (VD: 2020 - 2024)"
-                  value={edu.startDate ? `${edu.startDate} - ${edu.endDate || ''}` : ''}
+                  placeholder="Năm bắt đầu (VD: 2020)"
+                  value={edu.startDate || ''}
                   onChange={(e) => handleUpdateEducation(idx, 'startDate', e.target.value)}
+                  style={inputStyle}
+                />
+                <input
+                  type="text"
+                  placeholder="Năm kết thúc (VD: 2024)"
+                  value={edu.endDate || ''}
+                  onChange={(e) => handleUpdateEducation(idx, 'endDate', e.target.value)}
                   style={inputStyle}
                 />
               </div>
@@ -517,4 +673,3 @@ export const ProfilePage: React.FC = () => {
     </div>
   );
 };
-
