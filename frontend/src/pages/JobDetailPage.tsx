@@ -1,14 +1,24 @@
 import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import { fetchJobById } from '../api/jobs.api';
 import { AppLink } from '../components/Router';
+import {
+  BanknoteIcon,
+  BriefcaseIcon,
+  ClockIcon,
+  LayersIcon,
+  MapPinIcon,
+} from '../components/ui/Icons';
 import type { JobItem } from '../types/models';
 import { formatDate, formatSalary, JOB_LEVEL_LABELS, JOB_TYPE_LABELS } from '../utils/formatters';
 
 interface JobDetailPageProps {
-  jobId: string;
+  jobId?: string;
 }
 
-export function JobDetailPage({ jobId }: JobDetailPageProps) {
+export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
+  const params = useParams<{ id: string }>();
+  const jobId = propJobId ?? params.id ?? '';
   const [job, setJob] = useState<JobItem | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -97,13 +107,24 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
 
             <div className="rms-detail-badges">
               <span className="rms-badge rms-badge-salary">
-                💰 {formatSalary(job.salaryMin, job.salaryMax)}
+                <BanknoteIcon size={14} />
+                {formatSalary(job.salaryMin, job.salaryMax)}
               </span>
-              <span className="rms-badge rms-badge-neutral">📍 {job.location}</span>
-              <span className="rms-badge rms-badge-info">💼 {JOB_TYPE_LABELS[job.jobType]}</span>
-              <span className="rms-badge rms-badge-purple">🎯 {JOB_LEVEL_LABELS[job.level]}</span>
               <span className="rms-badge rms-badge-neutral">
-                ⏳ Hạn nộp: {formatDate(job.deadline)}
+                <MapPinIcon size={14} />
+                {job.location}
+              </span>
+              <span className="rms-badge rms-badge-info">
+                <BriefcaseIcon size={14} />
+                {JOB_TYPE_LABELS[job.jobType]}
+              </span>
+              <span className="rms-badge rms-badge-purple">
+                <LayersIcon size={14} />
+                {JOB_LEVEL_LABELS[job.level]}
+              </span>
+              <span className="rms-badge rms-badge-neutral">
+                <ClockIcon size={14} />
+                Hạn nộp: {formatDate(job.deadline)}
               </span>
             </div>
           </div>
@@ -126,10 +147,7 @@ export function JobDetailPage({ jobId }: JobDetailPageProps) {
 
       {applyNoticeVisible && (
         <div className="rms-alert rms-alert-info" role="status">
-          <div>
-            <strong>Thông báo tích hợp (UC09):</strong> Tính năng nộp CV ứng tuyển thuộc module{' '}
-            <code>Candidate &amp; Applications</code> (Oanh phụ trách) đang chờ tích hợp.
-          </div>
+          <div>Tính năng nộp hồ sơ ứng tuyển trực tuyến đang được hoàn thiện và sẽ sớm ra mắt.</div>
           <button
             type="button"
             className="rms-btn rms-btn-outline rms-btn-sm"

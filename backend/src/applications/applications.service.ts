@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { ApplicationStatus, NotificationType, Prisma } from '@prisma/client';
 import { StorageService } from '../common/storage';
 import { buildPaginated } from '../common/utils/pagination';
 import { NotificationService } from '../notifications/notifications.service';
@@ -13,7 +13,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateApplicationDto } from './dto/create-application.dto';
 import { QueryApplicationsDto } from './dto/query-applications.dto';
 import { UpdateApplicationStatusDto } from './dto/update-application-status.dto';
-import { canTransition } from './utils/application-state-machine';
+import { WithdrawApplicationDto } from './dto/withdraw-application.dto';
+import { canTransition, isTerminalStatus } from './utils/application-state-machine';
 
 @Injectable()
 export class ApplicationsService {
@@ -180,6 +181,107 @@ export class ApplicationsService {
   }
 
   /**
+   * Ứng viên rút đơn ứng tuyển (UC11 - FR-13).
+   * Ràng buộc nghiệp vụ:
+   * 1. Ứng viên chỉ được rút đơn của chính mình (ForbiddenException nếu khác candidateId).
+   * 2. Chỉ rút được khi chưa ở trạng thái cuối cùng (FR-13):
+   *    - Nếu trạng thái là WITHDRAWN -> BadRequestException ('Đơn ứng tuyển này đã được rút trước đó').
+   *    - Nếu trạng thái là ACCEPTED hoặc REJECTED -> BadRequestException ('Không thể rút đơn ứng tuyển khi đã ở trạng thái kết thúc (...)').
+   *    - canTransition(currentStatus, ApplicationStatus.WITHDRAWN) phải là true.
+   * 3. Cập nhật status sang WITHDRAWN và ghi 1 dòng log vào ApplicationStatusHistory trong Transaction.
+   * 4. Bắn sự kiện thông báo APPLICATION_STATUS_CHANGED.
+   */
+  async withdraw(id: string, candidateId: string, dto?: WithdrawApplicationDto) {
+    const application = await this.prisma.application.findUnique({
+      where: { id },
+      include: {
+        job: {
+          include: {
+            company: {
+              select: { ownerId: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!application) {
+      throw new NotFoundException('Không tìm thấy đơn ứng tuyển');
+    }
+
+    if (application.candidateId !== candidateId) {
+      throw new ForbiddenException('Bạn không có quyền rút đơn ứng tuyển của ứng viên khác');
+    }
+
+    const currentStatus = application.status;
+
+    if (currentStatus === ApplicationStatus.WITHDRAWN) {
+      throw new BadRequestException('Đơn ứng tuyển này đã được rút trước đó');
+    }
+
+    if (
+      isTerminalStatus(currentStatus) ||
+      !canTransition(currentStatus, ApplicationStatus.WITHDRAWN)
+    ) {
+      throw new BadRequestException(
+        `Không thể rút đơn ứng tuyển khi đã ở trạng thái kết thúc (${currentStatus})`,
+      );
+    }
+
+    const note = dto?.reason?.trim()
+      ? `Ứng viên rút đơn: ${dto.reason.trim()}`
+      : 'Ứng viên chủ động rút đơn ứng tuyển';
+
+    const updatedApplication = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.application.update({
+        where: { id },
+        data: { status: ApplicationStatus.WITHDRAWN },
+        include: {
+          job: {
+            select: {
+              id: true,
+              title: true,
+            },
+          },
+          statusHistory: {
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+      });
+
+      await tx.applicationStatusHistory.create({
+        data: {
+          applicationId: id,
+          fromStatus: currentStatus,
+          toStatus: ApplicationStatus.WITHDRAWN,
+          changedById: candidateId,
+          note,
+        },
+      });
+
+      return updated;
+    });
+
+    try {
+      if (application.job?.company?.ownerId) {
+        await this.notificationService.notify(
+          application.job.company.ownerId,
+          NotificationType.APPLICATION_STATUS_CHANGED,
+          {
+            jobTitle: application.job.title,
+            previousStatus: currentStatus,
+            status: ApplicationStatus.WITHDRAWN,
+          },
+        );
+      }
+    } catch {
+      // Bỏ qua lỗi gửi thông báo để không ảnh hưởng transaction rút đơn
+    }
+
+    return updatedApplication;
+  }
+
+  /**
    * Phía Nhà tuyển dụng: Xem danh sách ứng viên theo tin tuyển dụng (UC16).
    * Kiểm tra quyền: Tin tuyển dụng phải thuộc sở hữu của Recruiter đang đăng nhập.
    */
@@ -329,9 +431,7 @@ export class ApplicationsService {
         .update({
           where: { id: applicationId, status: currentStatus },
           data: { status: newStatus },
-          include: {
-            job: { select: { title: true } },
-          },
+          include: { job: { select: { title: true } } },
         })
         .catch((error: unknown) => {
           if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
@@ -352,8 +452,12 @@ export class ApplicationsService {
 
       await this.notificationService.notify(
         application.candidateId,
-        'APPLICATION_STATUS_CHANGED',
-        { jobTitle: app.job.title, previousStatus: currentStatus, status: newStatus },
+        NotificationType.APPLICATION_STATUS_CHANGED,
+        {
+          jobTitle: app.job.title,
+          previousStatus: currentStatus,
+          status: newStatus,
+        },
         tx,
       );
       return app;

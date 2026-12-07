@@ -1,5 +1,4 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -16,15 +15,14 @@ describe('LocalStorageService', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
-        LocalStorageService,
         {
-          provide: ConfigService,
-          useValue: {
-            get: jest.fn((key: string, defaultValue?: string) => {
-              if (key === 'STORAGE_DIR') return testUploadDir;
-              return defaultValue;
-            }),
-          },
+          provide: LocalStorageService,
+          useValue: new LocalStorageService({
+            get: <T = unknown>(key: string, defaultValue?: T): T => {
+              if (key === 'STORAGE_DIR') return testUploadDir as T;
+              return defaultValue as T;
+            },
+          }),
         },
       ],
     }).compile();

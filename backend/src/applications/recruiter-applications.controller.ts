@@ -9,11 +9,11 @@ import {
   Res,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Role } from '@prisma/client';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { Role } from '@prisma/client';
 import { Auth } from '../auth/decorators/auth.decorator';
-import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ApplicationsService } from './applications.service';
 import { QueryApplicationsDto } from './dto/query-applications.dto';
 import { UpdateApplicationStatusDto } from './dto/update-application-status.dto';
@@ -23,8 +23,8 @@ import { UpdateApplicationStatusDto } from './dto/update-application-status.dto'
 export class RecruiterApplicationsController {
   constructor(private readonly applicationsService: ApplicationsService) {}
 
-  @Auth(Role.RECRUITER)
   @Get('jobs/:jobId/applications')
+  @Auth(Role.RECRUITER)
   @ApiOperation({
     summary: 'Danh sách ứng viên nộp đơn theo từng tin tuyển dụng (UC16)',
   })
@@ -39,16 +39,10 @@ export class RecruiterApplicationsController {
     return this.applicationsService.getJobApplicationsForRecruiter(jobId, recruiterId, query);
   }
 
-  // TODO: @UseGuards(JwtAuthGuard, RolesGuard)
-  // TODO: @Roles(Role.RECRUITER)
   @Get('applications/:id')
+  @Auth(Role.RECRUITER)
   @ApiOperation({
     summary: 'Xem chi tiết hồ sơ ứng viên và thông tin nộp đơn (UC17)',
-  })
-  @ApiHeader({
-    name: 'x-user-id',
-    description: 'ID nhà tuyển dụng',
-    required: false,
   })
   async getApplicationDetail(
     @Param('id', ParseUUIDPipe) id: string,
@@ -60,16 +54,10 @@ export class RecruiterApplicationsController {
     return this.applicationsService.getApplicationDetailForRecruiter(id, recruiterId);
   }
 
-  // TODO: @UseGuards(JwtAuthGuard, RolesGuard)
-  // TODO: @Roles(Role.RECRUITER)
   @Get('applications/:id/cv')
+  @Auth(Role.RECRUITER)
   @ApiOperation({
     summary: 'Tải xuống file CV của ứng viên nộp cho tin tuyển dụng (UC17)',
-  })
-  @ApiHeader({
-    name: 'x-user-id',
-    description: 'ID nhà tuyển dụng',
-    required: false,
   })
   async downloadApplicantCv(
     @Param('id', ParseUUIDPipe) id: string,
@@ -92,8 +80,8 @@ export class RecruiterApplicationsController {
     storedFile.stream.pipe(res);
   }
 
-  @Auth(Role.RECRUITER)
   @Patch('applications/:id/status')
+  @Auth(Role.RECRUITER)
   @ApiOperation({
     summary: 'Cập nhật trạng thái đơn ứng tuyển (qua canTransition) (UC18)',
   })

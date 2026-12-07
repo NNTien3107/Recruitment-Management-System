@@ -11,6 +11,7 @@ import type { CvItem } from '../../api/cvApi';
 
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/StatusBadge';
+
 export const ApplicationHistoryPage: React.FC = () => {
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -18,16 +19,30 @@ export const ApplicationHistoryPage: React.FC = () => {
   const [keyword, setKeyword] = useState('');
   const [selectedApp, setSelectedApp] = useState<ApplicationItem | null>(null);
 
-  // Apply Modal state
+  // Apply Modal state (UC09)
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
   const [cvList, setCvList] = useState<CvItem[]>([]);
   const [applyJobId, setApplyJobId] = useState('');
   const [applyCvId, setApplyCvId] = useState('');
   const [applyCoverLetter, setApplyCoverLetter] = useState('');
   const [applying, setApplying] = useState(false);
+
+  // Withdraw Modal state (UC11 - FR-13)
+  const [withdrawApp, setWithdrawApp] = useState<ApplicationItem | null>(null);
+  const [withdrawReason, setWithdrawReason] = useState('');
+  const [withdrawing, setWithdrawing] = useState(false);
+
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
   );
+
+  /**
+   * Kiểm tra xem đơn ứng tuyển có đủ điều kiện rút hay không (FR-13).
+   * Không cho phép rút khi đơn đã ở trạng thái kết thúc (ACCEPTED, REJECTED, WITHDRAWN).
+   */
+  const canWithdraw = (status: ApplicationStatus): boolean => {
+    return !['ACCEPTED', 'REJECTED', 'WITHDRAWN'].includes(status);
+  };
 
   const loadApplications = useCallback(async () => {
     try {
@@ -48,7 +63,6 @@ export const ApplicationHistoryPage: React.FC = () => {
   useEffect(() => {
     void Promise.resolve().then(loadApplications);
   }, [loadApplications]);
-
 
   const openApplyModal = async () => {
     try {
@@ -98,15 +112,55 @@ export const ApplicationHistoryPage: React.FC = () => {
     }
   };
 
+  const openWithdrawModal = (app: ApplicationItem) => {
+    if (!canWithdraw(app.status)) {
+      alert(`Không thể rút đơn ứng tuyển khi đã ở trạng thái kết thúc (${app.status})`);
+      return;
+    }
+    setWithdrawApp(app);
+    setWithdrawReason('');
+  };
+
+  const handleWithdrawSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!withdrawApp) return;
+
+    try {
+      setWithdrawing(true);
+      const updated = await applicationApi.withdrawApplication(
+        withdrawApp.id,
+        withdrawReason.trim() || undefined,
+      );
+      setMessage({
+        type: 'success',
+        text: `Rút đơn ứng tuyển cho vị trí "${withdrawApp.job?.title || 'đã chọn'}" thành công (UC11)!`,
+      });
+
+      // Nếu đang mở modal xem chi tiết của chính đơn này, cập nhật tiến trình hiển thị
+      if (selectedApp && selectedApp.id === withdrawApp.id) {
+        setSelectedApp(updated);
+      }
+
+      setWithdrawApp(null);
+      setWithdrawReason('');
+      await loadApplications();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setMessage({ type: 'error', text: `Không thể rút đơn ứng tuyển: ${msg}` });
+    } finally {
+      setWithdrawing(false);
+    }
+  };
+
   return (
     <div style={{ maxWidth: '1050px', margin: '32px auto', padding: '0 20px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
         <div>
           <h1 style={{ fontSize: '26px', fontWeight: '700', color: '#111827', margin: '0 0 6px 0' }}>
-            Lịch sử ứng tuyển (UC10)
+            Lịch sử ứng tuyển & Quản lý đơn
           </h1>
           <p style={{ color: '#6b7280', fontSize: '14px', margin: 0 }}>
-            Theo dõi trạng thái và tiến trình xét duyệt toàn bộ các vị trí bạn đã nộp đơn.
+            Theo dõi trạng thái, tiến trình xét duyệt và quản lý rút đơn ứng tuyển (UC10, UC11).
           </p>
         </div>
 
@@ -252,7 +306,7 @@ export const ApplicationHistoryPage: React.FC = () => {
                   <td style={{ padding: '16px 20px' }}>
                     <StatusBadge status={app.status} />
                   </td>
-                  <td style={{ padding: '16px 20px', textAlign: 'right' }}>
+                  <td style={{ padding: '16px 20px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <button
                       type="button"
                       onClick={() => viewDetail(app)}
@@ -269,6 +323,38 @@ export const ApplicationHistoryPage: React.FC = () => {
                     >
                       Xem tiến trình
                     </button>
+
+                    {/* Nút Rút đơn (UC11) - Chỉ hiển thị cho các đơn chưa ở trạng thái kết thúc */}
+                    {canWithdraw(app.status) ? (
+                      <button
+                        type="button"
+                        onClick={() => openWithdrawModal(app)}
+                        style={{
+                          backgroundColor: '#fff1f2',
+                          color: '#e11d48',
+                          border: '1px solid #fecdd3',
+                          padding: '6px 12px',
+                          borderRadius: '6px',
+                          fontSize: '13px',
+                          fontWeight: '500',
+                          cursor: 'pointer',
+                          marginLeft: '8px',
+                        }}
+                      >
+                        Rút đơn
+                      </button>
+                    ) : (
+                      <span
+                        style={{
+                          color: '#9ca3af',
+                          fontSize: '12px',
+                          marginLeft: '10px',
+                          fontStyle: 'italic',
+                        }}
+                      >
+                        {app.status === 'WITHDRAWN' ? 'Đã rút đơn' : 'Đã kết thúc'}
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -277,7 +363,7 @@ export const ApplicationHistoryPage: React.FC = () => {
         )}
       </div>
 
-      {/* Modal Xem tiến trình đơn ứng tuyển */}
+      {/* Modal Xem tiến trình đơn ứng tuyển (UC10) */}
       {selectedApp && (
         <Modal
           isOpen={!!selectedApp}
@@ -292,9 +378,31 @@ export const ApplicationHistoryPage: React.FC = () => {
             <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '4px' }}>
               Ngày nộp: {new Date(selectedApp.createdAt).toLocaleString()}
             </div>
-            <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '14px', color: '#374151', fontWeight: '500' }}>Trạng thái hiện tại:</span>
-              <StatusBadge status={selectedApp.status} />
+            <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '14px', color: '#374151', fontWeight: '500' }}>Trạng thái hiện tại:</span>
+                <StatusBadge status={selectedApp.status} />
+              </div>
+
+              {/* Rút đơn từ bên trong modal chi tiết nếu chưa ở trạng thái kết thúc */}
+              {canWithdraw(selectedApp.status) && (
+                <button
+                  type="button"
+                  onClick={() => openWithdrawModal(selectedApp)}
+                  style={{
+                    backgroundColor: '#fff1f2',
+                    color: '#e11d48',
+                    border: '1px solid #fecdd3',
+                    padding: '6px 12px',
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                    fontWeight: '600',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Rút đơn ứng tuyển
+                </button>
+              )}
             </div>
           </div>
 
@@ -364,6 +472,103 @@ export const ApplicationHistoryPage: React.FC = () => {
               ))}
             </div>
           </div>
+        </Modal>
+      )}
+
+      {/* Modal Xác nhận Rút đơn ứng tuyển (UC11 - FR-13) */}
+      {withdrawApp && (
+        <Modal
+          isOpen={!!withdrawApp}
+          onClose={() => setWithdrawApp(null)}
+          title="Xác nhận rút đơn ứng tuyển (UC11)"
+          maxWidth="500px"
+        >
+          <form onSubmit={handleWithdrawSubmit}>
+            <div style={{ marginBottom: '16px' }}>
+              <p style={{ margin: '0 0 12px 0', fontSize: '15px', color: '#1f2937', lineHeight: '1.5' }}>
+                Bạn có chắc chắn muốn rút đơn ứng tuyển cho vị trí{' '}
+                <strong>{withdrawApp.job?.title || 'đã chọn'}</strong> không?
+              </p>
+              <div
+                style={{
+                  backgroundColor: '#fffbeb',
+                  border: '1px solid #fef3c7',
+                  borderRadius: '8px',
+                  padding: '12px',
+                  fontSize: '13px',
+                  color: '#92400e',
+                  marginBottom: '16px',
+                }}
+              >
+                ⚠️ <strong>Lưu ý:</strong> Sau khi rút đơn, trạng thái sẽ chuyển thành <strong>Đã rút đơn (WITHDRAWN)</strong> và bạn không thể tiếp tục quy trình xét duyệt của đơn ứng tuyển này.
+              </div>
+
+              <label
+                style={{
+                  display: 'block',
+                  fontSize: '14px',
+                  fontWeight: '500',
+                  color: '#374151',
+                  marginBottom: '6px',
+                }}
+              >
+                Lý do rút đơn (tùy chọn)
+              </label>
+              <textarea
+                rows={3}
+                placeholder="Ví dụ: Đã nhận được cơ hội việc làm khác, thay đổi định hướng nghề nghiệp..."
+                value={withdrawReason}
+                onChange={(e) => setWithdrawReason(e.target.value)}
+                maxLength={500}
+                style={{
+                  width: '100%',
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #d1d5db',
+                  fontSize: '14px',
+                  resize: 'vertical',
+                  boxSizing: 'border-box',
+                }}
+              />
+              <div style={{ textAlign: 'right', fontSize: '12px', color: '#9ca3af', marginTop: '4px' }}>
+                {withdrawReason.length}/500 ký tự
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={() => setWithdrawApp(null)}
+                disabled={withdrawing}
+                style={{
+                  padding: '10px 18px',
+                  borderRadius: '8px',
+                  border: '1px solid #d1d5db',
+                  backgroundColor: '#ffffff',
+                  color: '#374151',
+                  cursor: 'pointer',
+                }}
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="submit"
+                disabled={withdrawing}
+                style={{
+                  padding: '10px 22px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  fontWeight: '600',
+                  cursor: withdrawing ? 'not-allowed' : 'pointer',
+                  opacity: withdrawing ? 0.7 : 1,
+                }}
+              >
+                {withdrawing ? 'Đang xử lý...' : 'Xác nhận rút đơn'}
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
 
@@ -477,4 +682,3 @@ export const ApplicationHistoryPage: React.FC = () => {
     </div>
   );
 };
-

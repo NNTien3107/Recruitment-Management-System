@@ -32,26 +32,26 @@ describe('CvsService', () => {
   let service: CvsService;
 
   const mockPrisma: MockPrisma = {
-    $transaction: jest.fn<(callback: TransactionCallback) => Promise<unknown>>(),
+    $transaction: jest.fn(),
     cv: {
-      create: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
-      findUnique: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
-      findMany: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
-      update: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
-      updateMany: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
-      delete: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
-      count: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+      create: jest.fn(),
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      delete: jest.fn(),
+      count: jest.fn(),
     },
     application: {
-      count: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
-      findFirst: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+      count: jest.fn(),
+      findFirst: jest.fn(),
     },
   };
 
   const mockStorageService = {
-    upload: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
-    getFile: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
-    delete: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+    upload: jest.fn(),
+    getFile: jest.fn(),
+    delete: jest.fn(),
   };
 
   const createMockFile = (

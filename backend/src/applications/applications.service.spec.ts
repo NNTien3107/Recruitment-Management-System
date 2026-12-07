@@ -1,5 +1,11 @@
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { Prisma } from '@prisma/client';
 import { StorageService } from '../common/storage';
 import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -220,6 +226,27 @@ describe('ApplicationsService', () => {
       expect(result.status).toBe('REVIEWING');
     });
 
+    it('báo xung đột và không tạo thông báo nếu trạng thái đã đổi đồng thời', async () => {
+      mockPrisma.application.findUnique.mockResolvedValue({
+        id: applicationId,
+        status: 'APPLIED',
+        candidateId: 'cand-1',
+        job: { company: { ownerId: recruiterId } },
+      });
+      mockPrisma.application.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Application status changed', {
+          code: 'P2025',
+          clientVersion: 'test',
+        }),
+      );
+
+      await expect(
+        service.updateStatus(applicationId, recruiterId, { status: 'REVIEWING' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(mockPrisma.applicationStatusHistory.create).not.toHaveBeenCalled();
+      expect(mockNotificationService.notify).not.toHaveBeenCalled();
+    });
+
     it('báo lỗi BadRequestException khi chuyển trạng thái nhảy cóc (APPLIED -> ACCEPTED)', async () => {
       mockPrisma.application.findUnique.mockResolvedValue({
         id: applicationId,
@@ -296,6 +323,160 @@ describe('ApplicationsService', () => {
       ).rejects.toBeInstanceOf(ForbiddenException);
 
       expect(mockStorageService.getFile).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('withdraw (UC11 - FR-13)', () => {
+    const applicationId = 'app-123';
+    const candidateId = 'cand-123';
+    const recruiterId = 'recruiter-owner';
+
+    it('rút đơn thành công khi ở trạng thái hợp lệ (APPLIED) và ghi log lịch sử, gửi thông báo', async () => {
+      mockPrisma.application.findUnique.mockResolvedValue({
+        id: applicationId,
+        candidateId,
+        status: 'APPLIED',
+        job: {
+          id: 'job-1',
+          title: 'Frontend Engineer',
+          company: { ownerId: recruiterId },
+        },
+      });
+
+      mockPrisma.application.update.mockResolvedValue({
+        id: applicationId,
+        candidateId,
+        status: 'WITHDRAWN',
+        job: { id: 'job-1', title: 'Frontend Engineer' },
+        statusHistory: [],
+      });
+
+      const result = await service.withdraw(applicationId, candidateId, {
+        reason: 'Tìm được việc khác',
+      });
+
+      expect(mockPrisma.application.update).toHaveBeenCalledWith({
+        where: { id: applicationId },
+        data: { status: 'WITHDRAWN' },
+        include: {
+          job: { select: { id: true, title: true } },
+          statusHistory: { orderBy: { createdAt: 'asc' } },
+        },
+      });
+
+      expect(mockPrisma.applicationStatusHistory.create).toHaveBeenCalledWith({
+        data: {
+          applicationId,
+          fromStatus: 'APPLIED',
+          toStatus: 'WITHDRAWN',
+          changedById: candidateId,
+          note: 'Ứng viên rút đơn: Tìm được việc khác',
+        },
+      });
+
+      expect(mockNotificationService.notify).toHaveBeenCalledWith(
+        recruiterId,
+        'APPLICATION_STATUS_CHANGED',
+        {
+          jobTitle: 'Frontend Engineer',
+          previousStatus: 'APPLIED',
+          status: 'WITHDRAWN',
+        },
+      );
+
+      expect(result.status).toBe('WITHDRAWN');
+    });
+
+    it('rút đơn thành công với ghi chú mặc định khi không truyền reason', async () => {
+      mockPrisma.application.findUnique.mockResolvedValue({
+        id: applicationId,
+        candidateId,
+        status: 'REVIEWING',
+        job: {
+          id: 'job-1',
+          title: 'Backend Engineer',
+          company: { ownerId: recruiterId },
+        },
+      });
+
+      mockPrisma.application.update.mockResolvedValue({
+        id: applicationId,
+        candidateId,
+        status: 'WITHDRAWN',
+        job: { id: 'job-1', title: 'Backend Engineer' },
+        statusHistory: [],
+      });
+
+      const result = await service.withdraw(applicationId, candidateId);
+
+      expect(mockPrisma.applicationStatusHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          note: 'Ứng viên chủ động rút đơn ứng tuyển',
+          fromStatus: 'REVIEWING',
+          toStatus: 'WITHDRAWN',
+        }),
+      });
+      expect(result.status).toBe('WITHDRAWN');
+    });
+
+    it('từ chối rút đơn nếu đơn ứng tuyển không tồn tại (NotFoundException)', async () => {
+      mockPrisma.application.findUnique.mockResolvedValue(null);
+
+      await expect(service.withdraw('non-existent-app', candidateId)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
+    it('từ chối rút đơn nếu đơn ứng tuyển thuộc ứng viên khác (ForbiddenException)', async () => {
+      mockPrisma.application.findUnique.mockResolvedValue({
+        id: applicationId,
+        candidateId: 'other-candidate',
+        status: 'APPLIED',
+        job: { company: { ownerId: recruiterId } },
+      });
+
+      await expect(service.withdraw(applicationId, candidateId)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it('từ chối rút đơn nếu đơn đã ở trạng thái WITHDRAWN (BadRequestException)', async () => {
+      mockPrisma.application.findUnique.mockResolvedValue({
+        id: applicationId,
+        candidateId,
+        status: 'WITHDRAWN',
+        job: { company: { ownerId: recruiterId } },
+      });
+
+      await expect(service.withdraw(applicationId, candidateId)).rejects.toThrow(
+        'Đơn ứng tuyển này đã được rút trước đó',
+      );
+    });
+
+    it('từ chối rút đơn nếu đơn đã ở trạng thái kết thúc REJECTED (BadRequestException)', async () => {
+      mockPrisma.application.findUnique.mockResolvedValue({
+        id: applicationId,
+        candidateId,
+        status: 'REJECTED',
+        job: { company: { ownerId: recruiterId } },
+      });
+
+      await expect(service.withdraw(applicationId, candidateId)).rejects.toThrow(
+        'Không thể rút đơn ứng tuyển khi đã ở trạng thái kết thúc (REJECTED)',
+      );
+    });
+
+    it('từ chối rút đơn nếu đơn đã ở trạng thái kết thúc ACCEPTED (BadRequestException)', async () => {
+      mockPrisma.application.findUnique.mockResolvedValue({
+        id: applicationId,
+        candidateId,
+        status: 'ACCEPTED',
+        job: { company: { ownerId: recruiterId } },
+      });
+
+      await expect(service.withdraw(applicationId, candidateId)).rejects.toThrow(
+        'Không thể rút đơn ứng tuyển khi đã ở trạng thái kết thúc (ACCEPTED)',
+      );
     });
   });
 });
