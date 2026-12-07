@@ -217,6 +217,7 @@ model Application {
   updatedAt   DateTime          @updatedAt
 
   statusHistory ApplicationStatusHistory[]
+  interviews    Interview[]
 
   @@unique([candidateId, jobId]) // BR-02
   @@map("applications")
@@ -234,4 +235,18 @@ model ApplicationStatusHistory {
   createdAt     DateTime           @default(now())
 
   @@map("application_status_histories")
+}
+
+model Interview {
+  id            String      @id @default(uuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  scheduledAt   DateTime    @db.Timestamptz(3)
+  location      String
+  cancelledAt   DateTime?   @db.Timestamptz(3)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([applicationId, scheduledAt])
+  @@map("interviews")
 }

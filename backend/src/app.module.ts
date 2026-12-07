@@ -19,6 +19,7 @@ import { StorageModule } from './common/storage';
 import { CandidatesModule } from './candidates/candidates.module';
 import { CvsModule } from './cvs/cvs.module';
 import { ApplicationsModule } from './applications/applications.module';
+import { InterviewsModule } from './interviews/interviews.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { ApplicationsModule } from './applications/applications.module';
     CandidatesModule,
     CvsModule,
     ApplicationsModule,
+    InterviewsModule,
     ThrottlerModule.forRoot({
       throttlers: [{ ttl: 60_000, limit: 100 }], // mặc định: 100 request/phút/IP
       errorMessage: 'Quá nhiều yêu cầu, vui lòng thử lại sau',

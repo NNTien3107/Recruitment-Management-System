@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { Prisma } from '@prisma/client';
 import { StorageService } from '../common/storage';
 import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -199,7 +200,7 @@ describe('ApplicationsService', () => {
       });
 
       expect(mockPrisma.application.update).toHaveBeenCalledWith({
-        where: { id: applicationId },
+        where: { id: applicationId, status: 'APPLIED' },
         data: { status: 'REVIEWING' },
         include: { job: { select: { title: true } } },
       });
@@ -219,9 +220,31 @@ describe('ApplicationsService', () => {
           previousStatus: 'APPLIED',
           status: 'REVIEWING',
         }),
+        mockPrisma,
       );
 
       expect(result.status).toBe('REVIEWING');
+    });
+
+    it('báo xung đột và không tạo thông báo nếu trạng thái đã đổi đồng thời', async () => {
+      mockPrisma.application.findUnique.mockResolvedValue({
+        id: applicationId,
+        status: 'APPLIED',
+        candidateId: 'cand-1',
+        job: { company: { ownerId: recruiterId } },
+      });
+      mockPrisma.application.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Application status changed', {
+          code: 'P2025',
+          clientVersion: 'test',
+        }),
+      );
+
+      await expect(
+        service.updateStatus(applicationId, recruiterId, { status: 'REVIEWING' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(mockPrisma.applicationStatusHistory.create).not.toHaveBeenCalled();
+      expect(mockNotificationService.notify).not.toHaveBeenCalled();
     });
 
     it('báo lỗi BadRequestException khi chuyển trạng thái nhảy cóc (APPLIED -> ACCEPTED)', async () => {
