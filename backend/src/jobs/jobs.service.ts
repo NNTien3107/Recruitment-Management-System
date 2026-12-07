@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { JobStatus, Prisma } from '@prisma/client';
+import { ApplicationStatus, JobStatus, Prisma } from '@prisma/client';
 import { buildPaginated } from '../common/utils/pagination';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateJobDto } from './dto/create-job.dto';
@@ -166,12 +166,52 @@ export class JobsService {
   }
 
   async getRecruiterOverview(recruiterId: string) {
-    const jobCount = await this.prisma.job.count({
-      where: { deletedAt: null, company: { ownerId: recruiterId } },
+    const companyJobs = { deletedAt: null, company: { ownerId: recruiterId } };
+    const now = new Date();
+    const year = now.getUTCFullYear();
+    const month = now.getUTCMonth();
+    const start = new Date(Date.UTC(year, month - 5, 1)).toISOString().slice(0, 10);
+    const end = new Date(Date.UTC(year, month + 1, 1)).toISOString().slice(0, 10);
+    const countByStatus = this.prisma.application.groupBy({
+      by: ['status'],
+      where: { job: companyJobs },
+      _count: { _all: true },
     });
 
-    // Applications will supply this count once its tables are available.
-    return { jobCount, applicationCount: null };
+    const [jobCount, statuses, monthlyCounts] = await this.prisma.$transaction(
+      [
+        this.prisma.job.count({ where: companyJobs }),
+        countByStatus,
+        this.prisma.$queryRaw<{ month: string; count: bigint }[]>`
+          SELECT TO_CHAR(a."createdAt", 'YYYY-MM') AS "month", COUNT(*) AS "count"
+          FROM "applications" a
+          JOIN "jobs" j ON j."id" = a."jobId"
+          JOIN "companies" c ON c."id" = j."companyId"
+          WHERE c."ownerId" = ${recruiterId} AND j."deletedAt" IS NULL
+            AND a."createdAt" >= ${start}::date AND a."createdAt" < ${end}::date
+          GROUP BY 1
+        `,
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+
+    const statusCount = new Map(statuses.map(({ status, _count }) => [status, _count._all]));
+    const applicationsByStatus = Object.values(ApplicationStatus).map((status) => ({
+      status,
+      count: statusCount.get(status) ?? 0,
+    }));
+    const countByMonth = new Map(monthlyCounts.map((row) => [row.month, Number(row.count)]));
+    const applicationsByMonth = Array.from({ length: 6 }, (_, offset) => {
+      const key = new Date(Date.UTC(year, month - 5 + offset, 1)).toISOString().slice(0, 7);
+      return { month: key, count: countByMonth.get(key) ?? 0 };
+    });
+
+    return {
+      jobCount,
+      applicationCount: statuses.reduce((total, group) => total + group._count._all, 0),
+      applicationsByStatus,
+      applicationsByMonth,
+    };
   }
 
   /**

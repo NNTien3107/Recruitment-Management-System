@@ -27,13 +27,13 @@ export class AdminService {
   ) {}
 
   async getDashboard() {
-    const [userCount, jobCount] = await this.prisma.$transaction([
+    const [userCount, jobCount, applicationCount] = await this.prisma.$transaction([
       this.prisma.user.count(),
       this.prisma.job.count({ where: { deletedAt: null } }),
+      this.prisma.application.count(),
     ]);
 
-    // Applications will supply this count once its tables are available.
-    return { userCount, jobCount, applicationCount: null };
+    return { userCount, jobCount, applicationCount };
   }
 
   /**
