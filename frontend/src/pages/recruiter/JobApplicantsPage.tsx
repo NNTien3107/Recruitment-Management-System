@@ -1,11 +1,14 @@
 import axios from 'axios';
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { applicationApi } from '../../api/applicationApi';
 import type { ApplicationItem, ApplicationStatus } from '../../api/applicationApi';
 import type { EducationItem, ExperienceItem } from '../../api/candidateApi';
+import { fetchRecruiterJobs } from '../../api/jobs.api';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { getErrorMessage } from '../../lib/errors';
+import type { JobItem } from '../../types/models';
 
 function resolveErrorText(err: unknown): string {
   if (axios.isAxiosError(err)) {
@@ -39,14 +42,16 @@ const STATUS_LABELS: Record<ApplicationStatus, string> = {
 };
 
 export const JobApplicantsPage: React.FC = () => {
-  const [jobId, setJobId] = useState(
-    () => new URLSearchParams(window.location.search).get('jobId') || '',
-  );
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [myJobs, setMyJobs] = useState<JobItem[]>([]);
+  const [loadingJobs, setLoadingJobs] = useState(true);
+  const [jobId, setJobId] = useState(() => searchParams.get('jobId') || '');
   const [applicants, setApplicants] = useState<ApplicationItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [downloadingAppId, setDownloadingAppId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | ''>('');
   const [keyword, setKeyword] = useState('');
+  const [appliedKeyword, setAppliedKeyword] = useState('');
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Detail Modal state (UC17)
@@ -58,15 +63,57 @@ export const JobApplicantsPage: React.FC = () => {
   const [statusNote, setStatusNote] = useState('');
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
+  useEffect(() => {
+    let cancelled = false;
+    const loadMyJobs = async () => {
+      setLoadingJobs(true);
+      try {
+        const res = await fetchRecruiterJobs({ page: 1, pageSize: 100 });
+        if (!cancelled) {
+          setMyJobs(res.data);
+          setJobId((prev) => prev || res.data[0]?.id || '');
+        }
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setMessage({
+            type: 'error',
+            text: `Không thể tải danh sách tin tuyển dụng: ${resolveErrorText(err)}`,
+          });
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingJobs(false);
+        }
+      }
+    };
+
+    void loadMyJobs();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleSelectJob = (nextJobId: string) => {
+    setJobId(nextJobId);
+    if (nextJobId) {
+      setSearchParams({ jobId: nextJobId }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+  };
+
   const loadApplicants = useCallback(async () => {
-    if (!jobId.trim()) return;
+    if (!jobId.trim()) {
+      setApplicants([]);
+      return;
+    }
 
     try {
       setLoading(true);
       setMessage(null);
       const res = await applicationApi.getJobApplications(jobId.trim(), {
         status: statusFilter || undefined,
-        keyword: keyword || undefined,
+        keyword: appliedKeyword.trim() || undefined,
       });
       setApplicants(res.data);
     } catch (err: unknown) {
@@ -78,7 +125,7 @@ export const JobApplicantsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [jobId, statusFilter, keyword]);
+  }, [jobId, statusFilter, appliedKeyword]);
 
   useEffect(() => {
     if (jobId.trim()) {
@@ -198,20 +245,36 @@ export const JobApplicantsPage: React.FC = () => {
             >
               Mã tin tuyển dụng (Job ID) *
             </label>
-            <input
-              type="text"
-              placeholder="Nhập Job ID UUID"
+            <select
               value={jobId}
-              onChange={(e) => setJobId(e.target.value)}
+              disabled={loadingJobs}
+              onChange={(e) => handleSelectJob(e.target.value)}
               style={{
                 width: '100%',
                 padding: '8px 12px',
                 borderRadius: '6px',
                 border: '1px solid #d1d5db',
                 fontSize: '14px',
+                backgroundColor: '#ffffff',
+                height: '38px',
                 boxSizing: 'border-box',
               }}
-            />
+            >
+              {loadingJobs ? (
+                <option value="">Đang tải danh sách tin tuyển dụng...</option>
+              ) : myJobs.length === 0 ? (
+                <option value="">Chưa có tin tuyển dụng nào</option>
+              ) : (
+                <>
+                  <option value="">-- Chọn tin tuyển dụng --</option>
+                  {myJobs.map((job) => (
+                    <option key={job.id} value={job.id}>
+                      {job.title}
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
           </div>
 
           <div>
@@ -231,7 +294,11 @@ export const JobApplicantsPage: React.FC = () => {
               placeholder="Tên hoặc email ứng viên..."
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void loadApplicants()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  setAppliedKeyword(keyword.trim());
+                }
+              }}
               style={{
                 width: '100%',
                 padding: '8px 12px',
@@ -280,7 +347,7 @@ export const JobApplicantsPage: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
             <button
               type="button"
-              onClick={() => void loadApplicants()}
+              onClick={() => setAppliedKeyword(keyword.trim())}
               style={{
                 backgroundColor: '#2563eb',
                 color: '#ffffff',
