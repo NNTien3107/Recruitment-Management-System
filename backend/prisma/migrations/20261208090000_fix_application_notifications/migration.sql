@@ -15,13 +15,15 @@ WITH cancelled AS (
       AND i."cancelledAt" IS NULL
     RETURNING a."candidateId", j."title", i."scheduledAt", i."location"
 )
-INSERT INTO "notifications" ("id", "userId", "type", "payload")
+INSERT INTO "notifications" ("id", "userId", "type", "payload", "createdAt", "emailNextAttemptAt")
 SELECT gen_random_uuid()::text, "candidateId", 'INTERVIEW_CANCELLED',
        jsonb_build_object(
            'jobTitle', "title",
            'scheduledAt', to_char("scheduledAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
            'location', "location"
-       )
+       ),
+       CURRENT_TIMESTAMP AT TIME ZONE 'UTC',
+       CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
 FROM cancelled;
 
 COMMIT;
