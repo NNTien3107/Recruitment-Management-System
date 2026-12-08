@@ -133,10 +133,10 @@ model RefreshToken {
 
 enum NotificationType {
   APPLICATION_STATUS_CHANGED
+  APPLICATION_WITHDRAWN
   INTERVIEW_SCHEDULED
   INTERVIEW_RESCHEDULED
   INTERVIEW_CANCELLED
-  APPLICATION_WITHDRAWN
 }
 
 model Notification {
@@ -209,7 +209,7 @@ model Application {
   candidateId String
   candidate   User              @relation("CandidateApplications", fields: [candidateId], references: [id], onDelete: Cascade)
   jobId       String
-  job         Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  job         Job               @relation(fields: [jobId], references: [id], onDelete: Restrict)
   cvId        String
   cv          Cv                @relation(fields: [cvId], references: [id], onDelete: Restrict)
   coverLetter String?

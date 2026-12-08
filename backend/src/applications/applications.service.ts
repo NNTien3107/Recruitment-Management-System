@@ -8,6 +8,7 @@ import {
 import { ApplicationStatus, NotificationType, Prisma } from '@prisma/client';
 import { StorageService } from '../common/storage';
 import { buildPaginated } from '../common/utils/pagination';
+import { isVietnamDeadlineActive } from '../common/utils/vietnam-date';
 import { InterviewsService } from '../interviews/interviews.service';
 import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -16,6 +17,18 @@ import { QueryApplicationsDto } from './dto/query-applications.dto';
 import { UpdateApplicationStatusDto } from './dto/update-application-status.dto';
 import { WithdrawApplicationDto } from './dto/withdraw-application.dto';
 import { canTransition, isTerminalStatus } from './utils/application-state-machine';
+
+export const applicationCvSelect = {
+  id: true,
+  candidateId: true,
+  name: true,
+  originalName: true,
+  mimeType: true,
+  fileSize: true,
+  isDefault: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.CvSelect;
 
 @Injectable()
 export class ApplicationsService {
@@ -46,10 +59,10 @@ export class ApplicationsService {
       throw new NotFoundException('Tin tuyển dụng không tồn tại');
     }
 
-    // BR-03: Chỉ ứng tuyển tin đã APPROVED, chưa bị xóa mềm và chưa hết hạn
+    // BR-03: Chỉ ứng tuyển tin đã APPROVED, chưa bị xóa mềm và còn trong ngày hạn nộp theo lịch Việt Nam
     const isApproved = job.status === 'APPROVED';
     const isNotDeleted = !job.deletedAt;
-    const isNotExpired = !job.deadline || new Date(job.deadline) >= new Date();
+    const isNotExpired = isVietnamDeadlineActive(job.deadline);
 
     if (!isApproved || !isNotDeleted || !isNotExpired) {
       throw new BadRequestException(
@@ -130,12 +143,7 @@ export class ApplicationsService {
             },
           },
           cv: {
-            select: {
-              id: true,
-              name: true,
-              originalName: true,
-              fileKey: true,
-            },
+            select: applicationCvSelect,
           },
           statusHistory: {
             orderBy: { createdAt: 'asc' },
@@ -159,7 +167,7 @@ export class ApplicationsService {
       where: { id },
       include: {
         job: { include: { company: { select: { ownerId: true } } } },
-        cv: true,
+        cv: { select: applicationCvSelect },
         statusHistory: {
           orderBy: { createdAt: 'asc' },
           include: {
@@ -184,20 +192,16 @@ export class ApplicationsService {
 
   /**
    * Ứng viên rút đơn ứng tuyển (UC11 - FR-13).
-   * Ràng buộc nghiệp vụ:
-   * 1. Ứng viên chỉ được rút đơn của chính mình (ForbiddenException nếu khác candidateId).
-   * 2. Chỉ rút được khi chưa ở trạng thái cuối cùng (FR-13):
-   *    - Nếu trạng thái là WITHDRAWN -> BadRequestException ('Đơn ứng tuyển này đã được rút trước đó').
-   *    - Nếu trạng thái là ACCEPTED hoặc REJECTED -> BadRequestException ('Không thể rút đơn ứng tuyển khi đã ở trạng thái kết thúc (...)').
-   *    - canTransition(currentStatus, ApplicationStatus.WITHDRAWN) phải là true.
-   * 3. Cập nhật status sang WITHDRAWN và ghi 1 dòng log vào ApplicationStatusHistory trong Transaction.
-   * 4. Hủy lịch tương lai và lưu thông báo cho ứng viên và nhà tuyển dụng.
    */
   async withdraw(id: string, candidateId: string, dto?: WithdrawApplicationDto) {
     const application = await this.prisma.application.findUnique({
       where: { id },
       include: {
-        candidate: { select: { fullName: true } },
+        candidate: {
+          select: {
+            fullName: true,
+          },
+        },
         job: {
           include: {
             company: {
@@ -224,35 +228,25 @@ export class ApplicationsService {
 
     if (
       isTerminalStatus(currentStatus) ||
-      !canTransition(currentStatus, ApplicationStatus.WITHDRAWN)
+      !canTransition(currentStatus, ApplicationStatus.WITHDRAWN, 'CANDIDATE')
     ) {
       throw new BadRequestException(
         `Không thể rút đơn ứng tuyển khi đã ở trạng thái kết thúc (${currentStatus})`,
       );
     }
 
-    const note = dto?.reason?.trim()
-      ? `Ứng viên rút đơn: ${dto.reason.trim()}`
+    const trimmedReason = dto?.reason?.trim();
+    const note = trimmedReason
+      ? `Ứng viên rút đơn: ${trimmedReason}`
       : 'Ứng viên chủ động rút đơn ứng tuyển';
 
     return this.changeApplicationStatus(async (tx) => {
-      const updated = await tx.application.update({
+      await tx.application.update({
         where: { id, status: currentStatus },
         data: { status: ApplicationStatus.WITHDRAWN },
-        include: {
-          job: {
-            select: {
-              id: true,
-              title: true,
-            },
-          },
-          statusHistory: {
-            orderBy: { createdAt: 'asc' },
-          },
-        },
       });
 
-      const history = await tx.applicationStatusHistory.create({
+      await tx.applicationStatusHistory.create({
         data: {
           applicationId: id,
           fromStatus: currentStatus,
@@ -262,14 +256,55 @@ export class ApplicationsService {
         },
       });
 
-      await this.interviewsService.cancelUpcoming(tx, id, candidateId, application.job.title);
-      await this.notificationService.notify(
-        application.job.company.ownerId,
-        NotificationType.APPLICATION_WITHDRAWN,
-        { jobTitle: application.job.title, candidateName: application.candidate.fullName },
-        tx,
-      );
-      return { ...updated, statusHistory: [...updated.statusHistory, history] };
+      if (application.job?.title) {
+        await this.interviewsService.cancelUpcoming(tx, id, candidateId, application.job.title);
+      }
+
+      if (application.job?.company?.ownerId) {
+        await this.notificationService.notify(
+          application.job.company.ownerId,
+          NotificationType.APPLICATION_WITHDRAWN,
+          {
+            jobTitle: application.job.title,
+            candidateName: application.candidate?.fullName || 'Ứng viên',
+            ...(trimmedReason ? { reason: trimmedReason } : {}),
+          },
+          tx,
+        );
+      }
+
+      const refreshed = await tx.application.findUnique({
+        where: { id },
+        include: {
+          job: {
+            select: {
+              id: true,
+              title: true,
+            },
+          },
+          cv: {
+            select: applicationCvSelect,
+          },
+          statusHistory: {
+            orderBy: { createdAt: 'asc' },
+            include: {
+              changedBy: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  role: true,
+                },
+              },
+            },
+          },
+        },
+      });
+
+      if (!refreshed) {
+        throw new NotFoundException('Không tìm thấy đơn ứng tuyển');
+      }
+
+      return refreshed;
     });
   }
 
@@ -320,14 +355,7 @@ export class ApplicationsService {
             },
           },
           cv: {
-            select: {
-              id: true,
-              name: true,
-              originalName: true,
-              fileKey: true,
-              fileSize: true,
-              mimeType: true,
-            },
+            select: applicationCvSelect,
           },
           statusHistory: {
             orderBy: { createdAt: 'asc' },
@@ -359,7 +387,7 @@ export class ApplicationsService {
             candidateProfile: true,
           },
         },
-        cv: true,
+        cv: { select: applicationCvSelect },
         statusHistory: {
           orderBy: { createdAt: 'asc' },
           include: {
@@ -388,8 +416,9 @@ export class ApplicationsService {
 
   /**
    * Phía Nhà tuyển dụng: Cập nhật trạng thái đơn ứng tuyển (UC18).
-   * - Bắt buộc kiểm tra qua hàm `canTransition(from, to)`.
+   * - Bắt buộc kiểm tra qua hàm `canTransition(from, to, 'RECRUITER')`.
    * - Ghi nhận 1 dòng log vào `ApplicationStatusHistory`.
+   * - Tự động hủy lịch phỏng vấn tương lai khi từ chối (REJECTED).
    * - Kích hoạt `NotificationService` để gửi email/thông báo cho ứng viên.
    */
   async updateStatus(applicationId: string, recruiterId: string, dto: UpdateApplicationStatusDto) {
@@ -409,8 +438,14 @@ export class ApplicationsService {
     const currentStatus = application.status;
     const newStatus = dto.status;
 
-    // Kiểm tra ma trận chuyển trạng thái hợp lệ
-    const isAllowed = canTransition(currentStatus, newStatus);
+    if (newStatus === ApplicationStatus.WITHDRAWN) {
+      throw new BadRequestException(
+        'Nhà tuyển dụng không được phép chuyển đơn sang trạng thái rút đơn thay ứng viên',
+      );
+    }
+
+    // Kiểm tra ma trận chuyển trạng thái hợp lệ cho Nhà tuyển dụng
+    const isAllowed = canTransition(currentStatus, newStatus, 'RECRUITER');
     if (!isAllowed) {
       throw new BadRequestException(
         `Chuyển đổi trạng thái không hợp lệ: không thể chuyển từ ${currentStatus} sang ${newStatus}`,
@@ -445,7 +480,7 @@ export class ApplicationsService {
         },
         tx,
       );
-      if (newStatus === ApplicationStatus.REJECTED || newStatus === ApplicationStatus.WITHDRAWN) {
+      if (newStatus === ApplicationStatus.REJECTED) {
         await this.interviewsService.cancelUpcoming(
           tx,
           applicationId,

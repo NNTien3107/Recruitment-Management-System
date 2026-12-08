@@ -134,7 +134,6 @@ export function RecruiterJobsPage() {
   // Thông báo
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [candidateTodoJob, setCandidateTodoJob] = useState<JobItem | null>(null);
 
   // 1. Kiểm tra công ty của Recruiter (BR-04)
   useEffect(() => {
@@ -423,23 +422,6 @@ export function RecruiterJobsPage() {
               onClick={() => setSuccessMsg(null)}
             >
               Đóng
-            </button>
-          </div>
-        )}
-
-        {candidateTodoJob && (
-          <div className="rms-alert rms-alert-info" role="status">
-            <div>
-              Tính năng xem danh sách ứng viên cho tin{' '}
-              <strong>&ldquo;{candidateTodoJob.title}&rdquo;</strong> đang được hoàn thiện và sẽ sớm
-              ra mắt.
-            </div>
-            <button
-              type="button"
-              className="rms-btn rms-btn-outline rms-btn-sm"
-              onClick={() => setCandidateTodoJob(null)}
-            >
-              Đã hiểu
             </button>
           </div>
         )}
@@ -867,14 +849,12 @@ export function RecruiterJobsPage() {
                           </div>
 
                           <div className="rms-recruiter-job-actions">
-                            {/* TODO: Điều hướng sang trang danh sách ứng viên (UC16 - Oanh) */}
-                            <button
-                              type="button"
+                            <AppLink
+                              to={`/recruiter/applicants?jobId=${encodeURIComponent(job.id)}`}
                               className="rms-btn rms-btn-outline rms-btn-sm"
-                              onClick={() => setCandidateTodoJob(job)}
                             >
                               👥 Xem ứng viên
-                            </button>
+                            </AppLink>
 
                             {(job.status === 'DRAFT' || job.status === 'REJECTED') && (
                               <button
