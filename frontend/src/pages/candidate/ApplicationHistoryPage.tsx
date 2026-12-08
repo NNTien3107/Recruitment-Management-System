@@ -16,6 +16,7 @@ export const ApplicationHistoryPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | ''>('');
   const [keyword, setKeyword] = useState('');
+  const [appliedKeyword, setAppliedKeyword] = useState('');
   const [selectedApp, setSelectedApp] = useState<ApplicationItem | null>(null);
 
   // Apply Modal state (UC09)
@@ -56,7 +57,7 @@ export const ApplicationHistoryPage: React.FC = () => {
         page,
         pageSize: 20,
         status: statusFilter || undefined,
-        keyword: keyword || undefined,
+        keyword: appliedKeyword || undefined,
       });
       setApplications(res.data);
       if (res.meta) {
@@ -68,7 +69,7 @@ export const ApplicationHistoryPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, keyword]);
+  }, [page, statusFilter, appliedKeyword]);
 
   useEffect(() => {
     void Promise.resolve().then(loadApplications);
@@ -234,7 +235,12 @@ export const ApplicationHistoryPage: React.FC = () => {
           placeholder="Tìm theo tiêu đề việc làm..."
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && loadApplications()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              setPage(1);
+              setAppliedKeyword(keyword.trim());
+            }
+          }}
           style={{
             flex: 1,
             padding: '8px 14px',
@@ -246,7 +252,10 @@ export const ApplicationHistoryPage: React.FC = () => {
 
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as ApplicationStatus | '')}
+          onChange={(e) => {
+            setPage(1);
+            setStatusFilter(e.target.value as ApplicationStatus | '');
+          }}
           style={{
             padding: '8px 14px',
             borderRadius: '6px',
@@ -267,7 +276,10 @@ export const ApplicationHistoryPage: React.FC = () => {
 
         <button
           type="button"
-          onClick={loadApplications}
+          onClick={() => {
+            setPage(1);
+            setAppliedKeyword(keyword.trim());
+          }}
           style={{
             backgroundColor: '#f3f4f6',
             border: '1px solid #d1d5db',
