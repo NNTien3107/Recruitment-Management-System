@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { JobStatus, Prisma, Role } from '@prisma/client';
 import { AuthService } from '../auth/auth.service';
 import { buildPaginated } from '../common/utils/pagination';
@@ -211,23 +216,30 @@ export class AdminService {
       );
     }
 
-    return this.prisma.job.update({
-      where: { id },
-      data: {
-        status: JobStatus.APPROVED,
-        approvedAt: new Date(),
-        rejectReason: null,
-      },
-      include: {
-        company: {
-          select: {
-            id: true,
-            name: true,
-            logoUrl: true,
+    try {
+      return await this.prisma.job.update({
+        where: { id, status: JobStatus.PENDING, deletedAt: null },
+        data: {
+          status: JobStatus.APPROVED,
+          approvedAt: new Date(),
+          rejectReason: null,
+        },
+        include: {
+          company: {
+            select: {
+              id: true,
+              name: true,
+              logoUrl: true,
+            },
           },
         },
-      },
-    });
+      });
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new ConflictException('Trạng thái tin tuyển dụng đã thay đổi. Vui lòng tải lại.');
+      }
+      throw error;
+    }
   }
 
   /**
@@ -243,22 +255,29 @@ export class AdminService {
       );
     }
 
-    return this.prisma.job.update({
-      where: { id },
-      data: {
-        status: JobStatus.REJECTED,
-        rejectReason: dto.reason,
-        approvedAt: null,
-      },
-      include: {
-        company: {
-          select: {
-            id: true,
-            name: true,
-            logoUrl: true,
+    try {
+      return await this.prisma.job.update({
+        where: { id, status: JobStatus.PENDING, deletedAt: null },
+        data: {
+          status: JobStatus.REJECTED,
+          rejectReason: dto.reason,
+          approvedAt: null,
+        },
+        include: {
+          company: {
+            select: {
+              id: true,
+              name: true,
+              logoUrl: true,
+            },
           },
         },
-      },
-    });
+      });
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new ConflictException('Trạng thái tin tuyển dụng đã thay đổi. Vui lòng tải lại.');
+      }
+      throw error;
+    }
   }
 }
