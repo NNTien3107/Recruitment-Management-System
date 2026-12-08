@@ -9,6 +9,7 @@ import { ApplicationStatus, NotificationType, Prisma } from '@prisma/client';
 import { StorageService } from '../common/storage';
 import { buildPaginated } from '../common/utils/pagination';
 import { isVietnamDeadlineActive } from '../common/utils/vietnam-date';
+import { InterviewsService } from '../interviews/interviews.service';
 import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateApplicationDto } from './dto/create-application.dto';
@@ -37,56 +38,6 @@ export class ApplicationsService {
     private readonly notificationService: NotificationService,
     private readonly interviewsService: InterviewsService,
   ) {}
-
-  /**
-   * Hủy các buổi phỏng vấn trong tương lai chưa bị hủy của đơn ứng tuyển
-   * khi đơn chuyển sang trạng thái kết thúc do rút đơn hoặc từ chối (M3 - BR-07, UC11/UC18/UC19/UC26).
-   */
-  private async cancelFutureInterviewsInTx(
-    tx: Prisma.TransactionClient,
-    applicationId: string,
-    candidateId: string,
-    jobTitle: string,
-  ): Promise<void> {
-    if (!tx.interview) {
-      return;
-    }
-
-    const now = new Date();
-    const futureInterviews = await tx.interview.findMany({
-      where: {
-        applicationId,
-        cancelledAt: null,
-        scheduledAt: { gt: now },
-      },
-      orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
-    });
-
-    for (const interview of futureInterviews) {
-      const cancelled = await tx.interview.updateMany({
-        where: {
-          id: interview.id,
-          cancelledAt: null,
-        },
-        data: {
-          cancelledAt: now,
-        },
-      });
-
-      if (cancelled.count > 0) {
-        await this.notificationService.notify(
-          candidateId,
-          NotificationType.INTERVIEW_CANCELLED,
-          {
-            jobTitle,
-            scheduledAt: interview.scheduledAt.toISOString(),
-            location: interview.location,
-          },
-          tx,
-        );
-      }
-    }
-  }
 
   /**
    * Ứng tuyển vào một tin việc làm (UC09).
@@ -289,20 +240,13 @@ export class ApplicationsService {
       ? `Ứng viên rút đơn: ${trimmedReason}`
       : 'Ứng viên chủ động rút đơn ứng tuyển';
 
-    const updatedApplication = await this.prisma.$transaction(async (tx) => {
-      await tx.application
-        .update({
-          where: { id, status: currentStatus },
-          data: { status: ApplicationStatus.WITHDRAWN },
-        })
-        .catch((error: unknown) => {
-          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-            throw new ConflictException('Trạng thái đơn ứng tuyển đã thay đổi. Vui lòng tải lại.');
-          }
-          throw error;
-        });
+    return this.changeApplicationStatus(async (tx) => {
+      await tx.application.update({
+        where: { id, status: currentStatus },
+        data: { status: ApplicationStatus.WITHDRAWN },
+      });
 
-      const history = await tx.applicationStatusHistory.create({
+      await tx.applicationStatusHistory.create({
         data: {
           applicationId: id,
           fromStatus: currentStatus,
@@ -313,7 +257,7 @@ export class ApplicationsService {
       });
 
       if (application.job?.title) {
-        await this.cancelFutureInterviewsInTx(tx, id, candidateId, application.job.title);
+        await this.interviewsService.cancelUpcoming(tx, id, candidateId, application.job.title);
       }
 
       if (application.job?.company?.ownerId) {
@@ -362,8 +306,6 @@ export class ApplicationsService {
 
       return refreshed;
     });
-
-    return updatedApplication;
   }
 
   /**
@@ -528,15 +470,6 @@ export class ApplicationsService {
         },
       });
 
-      if (newStatus === ApplicationStatus.REJECTED) {
-        await this.cancelFutureInterviewsInTx(
-          tx,
-          applicationId,
-          application.candidateId,
-          app.job.title,
-        );
-      }
-
       await this.notificationService.notify(
         application.candidateId,
         NotificationType.APPLICATION_STATUS_CHANGED,
@@ -547,7 +480,7 @@ export class ApplicationsService {
         },
         tx,
       );
-      if (newStatus === ApplicationStatus.REJECTED || newStatus === ApplicationStatus.WITHDRAWN) {
+      if (newStatus === ApplicationStatus.REJECTED) {
         await this.interviewsService.cancelUpcoming(
           tx,
           applicationId,

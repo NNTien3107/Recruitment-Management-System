@@ -111,14 +111,14 @@ describe(NotificationEmailWorker.name, () => {
 
     expect(send).toHaveBeenCalledWith(
       'recruiter@example.com',
-      'Ứng viên đã rút hồ sơ ứng tuyển',
+      'Ứng viên đã rút đơn ứng tuyển',
       expect.stringContaining(
-        'Ứng viên Trần Minh Khôi đã rút hồ sơ ứng tuyển cho vị trí Senior Backend Engineer.',
+        'Ứng viên Trần Minh Khôi đã rút đơn ứng tuyển vị trí Senior Backend Engineer.',
       ),
     );
     expect(send).toHaveBeenCalledWith(
       'recruiter@example.com',
-      'Ứng viên đã rút hồ sơ ứng tuyển',
+      'Ứng viên đã rút đơn ứng tuyển',
       expect.stringContaining('Lý do rút đơn: Đã nhận được lời mời làm việc khác'),
     );
   });

@@ -1,6 +1,3 @@
--- AlterEnum
-ALTER TYPE "NotificationType" ADD VALUE 'APPLICATION_WITHDRAWN';
-
 -- DropForeignKey
 ALTER TABLE "applications" DROP CONSTRAINT "applications_jobId_fkey";
 

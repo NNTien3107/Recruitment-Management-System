@@ -22,19 +22,11 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
     };
   }
   if (event.type === 'APPLICATION_WITHDRAWN') {
-    const { candidateName, jobTitle } = event.payload;
-    return {
-      subject: 'Ứng viên đã rút đơn ứng tuyển',
-      text: `${greeting}\n\nỨng viên ${candidateName} đã rút đơn ứng tuyển vị trí ${jobTitle}.`,
-    };
-  }
-
-  if (event.type === 'APPLICATION_WITHDRAWN') {
-    const { jobTitle, candidateName, reason } = event.payload;
+    const { candidateName, jobTitle, reason } = event.payload;
     const reasonLine = reason ? `\nLý do rút đơn: ${reason}` : '';
     return {
-      subject: 'Ứng viên đã rút hồ sơ ứng tuyển',
-      text: `${greeting}\n\nỨng viên ${candidateName} đã rút hồ sơ ứng tuyển cho vị trí ${jobTitle}.${reasonLine}`,
+      subject: 'Ứng viên đã rút đơn ứng tuyển',
+      text: `${greeting}\n\nỨng viên ${candidateName} đã rút đơn ứng tuyển vị trí ${jobTitle}.${reasonLine}`,
     };
   }
 
