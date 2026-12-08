@@ -19,7 +19,6 @@ const mockCvs: CvItem[] = [
     id: 'cv-1',
     candidateId: 'cand-1',
     name: 'Hồ sơ Backend 2026',
-    fileKey: 'cvs/uuid-1.pdf',
     originalName: 'Nguyễn Văn A - Hồ sơ.pdf',
     mimeType: 'application/pdf',
     fileSize: 204800,

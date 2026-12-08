@@ -55,7 +55,8 @@ describe('ApplicationsService', () => {
   beforeEach(async () => {
     jest.resetAllMocks();
 
-    // Khôi phục implementation của Prisma transaction sau resetAllMocks
+    // Khôi phục implementation của Prisma transaction và interview mock sau resetAllMocks
+    mockPrisma.interview.findMany.mockResolvedValue([]);
     mockPrisma.$transaction.mockImplementation((callbackOrArray: any) => {
       if (typeof callbackOrArray === 'function') {
         return callbackOrArray(mockPrisma);

@@ -1,7 +1,9 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applicationApi, type ApplicationItem } from '../../api/applicationApi';
+import { fetchRecruiterJobs } from '../../api/jobs.api';
 import { JobApplicantsPage } from './JobApplicantsPage';
 
 vi.mock('../../api/applicationApi', () => ({
@@ -11,6 +13,10 @@ vi.mock('../../api/applicationApi', () => ({
     updateStatus: vi.fn(),
     downloadApplicantCv: vi.fn(),
   },
+}));
+
+vi.mock('../../api/jobs.api', () => ({
+  fetchRecruiterJobs: vi.fn(),
 }));
 
 const mockApplicant: ApplicationItem = {
@@ -57,7 +63,6 @@ const mockApplicant: ApplicationItem = {
     id: 'cv-1',
     candidateId: 'cand-1',
     name: 'CV Phạm Minh Quân',
-    fileKey: 'cvs/uuid-quan.pdf',
     originalName: 'Phạm Minh Quân - CV.pdf',
     mimeType: 'application/pdf',
     fileSize: 150000,
@@ -80,6 +85,25 @@ const mockApplicant: ApplicationItem = {
 describe('JobApplicantsPage (UC16, UC17 integration)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(fetchRecruiterJobs).mockResolvedValue({
+      success: true,
+      data: [
+        {
+          id: '11111111-1111-1111-1111-111111111111',
+          companyId: 'comp-1',
+          title: 'Fullstack Engineer',
+          description: 'Build apps',
+          location: 'Đà Nẵng',
+          skills: ['TypeScript'],
+          jobType: 'FULL_TIME',
+          level: 'MIDDLE',
+          status: 'APPROVED',
+          createdAt: '2026-11-20T00:00:00Z',
+          updatedAt: '2026-11-20T00:00:00Z',
+        },
+      ],
+      meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+    });
     vi.mocked(applicationApi.getJobApplications).mockResolvedValue({
       data: [mockApplicant],
       meta: { page: 1, pageSize: 10, total: 1, totalPages: 1 },
@@ -91,10 +115,11 @@ describe('JobApplicantsPage (UC16, UC17 integration)', () => {
   it('hiển thị đầy đủ kinh nghiệm, học vấn của hồ sơ ứng viên (UC07 -> UC17) và tải CV có xác thực token', async () => {
     const user = userEvent.setup();
 
-    render(<JobApplicantsPage />);
-
-    const jobIdInput = screen.getByPlaceholderText('Nhập Job ID UUID');
-    await user.type(jobIdInput, '11111111-1111-1111-1111-111111111111');
+    render(
+      <MemoryRouter initialEntries={['/recruiter/applicants']}>
+        <JobApplicantsPage />
+      </MemoryRouter>,
+    );
 
     await waitFor(() => {
       expect(screen.getByText('Phạm Minh Quân')).toBeInTheDocument();
