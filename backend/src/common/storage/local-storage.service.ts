@@ -143,7 +143,7 @@ export class LocalStorageService extends StorageService implements OnModuleInit 
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.error(`Lỗi ghi file vào đĩa: ${message}`);
-      throw new InternalServerErrorException(`Không thể lưu file lên máy chủ: ${message}`);
+      throw new InternalServerErrorException('Không thể lưu file lên máy chủ');
     }
   }
 
@@ -159,13 +159,14 @@ export class LocalStorageService extends StorageService implements OnModuleInit 
     } catch (err: unknown) {
       const nodeErr = err as NodeJS.ErrnoException;
       if (nodeErr.code === 'ENOENT') {
-        throw new NotFoundException(`File không tồn tại: ${key}`);
+        throw new NotFoundException('File không tồn tại');
       }
-      throw new InternalServerErrorException(`Lỗi khi kiểm tra file: ${nodeErr.message}`);
+      this.logger.error(`Lỗi khi kiểm tra file (${key}): ${nodeErr.message}`);
+      throw new InternalServerErrorException('Không thể đọc file từ máy chủ');
     }
 
     if (!stats.isFile()) {
-      throw new NotFoundException(`Đường dẫn không phải là file: ${key}`);
+      throw new NotFoundException('File không tồn tại');
     }
 
     const stream = fs.createReadStream(fullPath);
