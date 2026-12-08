@@ -4,6 +4,7 @@ export type NotificationEvents = {
     previousStatus: string;
     status: string;
   };
+  APPLICATION_WITHDRAWN: { jobTitle: string; candidateName: string };
   INTERVIEW_SCHEDULED: InterviewEvent;
   INTERVIEW_RESCHEDULED: InterviewEvent;
   INTERVIEW_CANCELLED: InterviewEvent;

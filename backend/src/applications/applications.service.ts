@@ -8,6 +8,7 @@ import {
 import { ApplicationStatus, NotificationType, Prisma } from '@prisma/client';
 import { StorageService } from '../common/storage';
 import { buildPaginated } from '../common/utils/pagination';
+import { InterviewsService } from '../interviews/interviews.service';
 import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateApplicationDto } from './dto/create-application.dto';
@@ -22,6 +23,7 @@ export class ApplicationsService {
     private readonly prisma: PrismaService,
     private readonly storageService: StorageService,
     private readonly notificationService: NotificationService,
+    private readonly interviewsService: InterviewsService,
   ) {}
 
   /**
@@ -189,12 +191,13 @@ export class ApplicationsService {
    *    - Nếu trạng thái là ACCEPTED hoặc REJECTED -> BadRequestException ('Không thể rút đơn ứng tuyển khi đã ở trạng thái kết thúc (...)').
    *    - canTransition(currentStatus, ApplicationStatus.WITHDRAWN) phải là true.
    * 3. Cập nhật status sang WITHDRAWN và ghi 1 dòng log vào ApplicationStatusHistory trong Transaction.
-   * 4. Bắn sự kiện thông báo APPLICATION_STATUS_CHANGED.
+   * 4. Hủy lịch tương lai và lưu thông báo cho ứng viên và nhà tuyển dụng.
    */
   async withdraw(id: string, candidateId: string, dto?: WithdrawApplicationDto) {
     const application = await this.prisma.application.findUnique({
       where: { id },
       include: {
+        candidate: { select: { fullName: true } },
         job: {
           include: {
             company: {
@@ -232,9 +235,9 @@ export class ApplicationsService {
       ? `Ứng viên rút đơn: ${dto.reason.trim()}`
       : 'Ứng viên chủ động rút đơn ứng tuyển';
 
-    const updatedApplication = await this.prisma.$transaction(async (tx) => {
+    return this.changeApplicationStatus(async (tx) => {
       const updated = await tx.application.update({
-        where: { id },
+        where: { id, status: currentStatus },
         data: { status: ApplicationStatus.WITHDRAWN },
         include: {
           job: {
@@ -249,7 +252,7 @@ export class ApplicationsService {
         },
       });
 
-      await tx.applicationStatusHistory.create({
+      const history = await tx.applicationStatusHistory.create({
         data: {
           applicationId: id,
           fromStatus: currentStatus,
@@ -259,26 +262,15 @@ export class ApplicationsService {
         },
       });
 
-      return updated;
+      await this.interviewsService.cancelUpcoming(tx, id, candidateId, application.job.title);
+      await this.notificationService.notify(
+        application.job.company.ownerId,
+        NotificationType.APPLICATION_WITHDRAWN,
+        { jobTitle: application.job.title, candidateName: application.candidate.fullName },
+        tx,
+      );
+      return { ...updated, statusHistory: [...updated.statusHistory, history] };
     });
-
-    try {
-      if (application.job?.company?.ownerId) {
-        await this.notificationService.notify(
-          application.job.company.ownerId,
-          NotificationType.APPLICATION_STATUS_CHANGED,
-          {
-            jobTitle: application.job.title,
-            previousStatus: currentStatus,
-            status: ApplicationStatus.WITHDRAWN,
-          },
-        );
-      }
-    } catch {
-      // Bỏ qua lỗi gửi thông báo để không ảnh hưởng transaction rút đơn
-    }
-
-    return updatedApplication;
   }
 
   /**
@@ -426,19 +418,12 @@ export class ApplicationsService {
     }
 
     // Cập nhật trạng thái và ghi log lịch sử trong cùng Transaction
-    const updatedApplication = await this.prisma.$transaction(async (tx) => {
-      const app = await tx.application
-        .update({
-          where: { id: applicationId, status: currentStatus },
-          data: { status: newStatus },
-          include: { job: { select: { title: true } } },
-        })
-        .catch((error: unknown) => {
-          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-            throw new ConflictException('Trạng thái hồ sơ đã thay đổi. Vui lòng tải lại.');
-          }
-          throw error;
-        });
+    return this.changeApplicationStatus(async (tx) => {
+      const app = await tx.application.update({
+        where: { id: applicationId, status: currentStatus },
+        data: { status: newStatus },
+        include: { job: { select: { title: true } } },
+      });
 
       await tx.applicationStatusHistory.create({
         data: {
@@ -460,10 +445,32 @@ export class ApplicationsService {
         },
         tx,
       );
+      if (newStatus === ApplicationStatus.REJECTED || newStatus === ApplicationStatus.WITHDRAWN) {
+        await this.interviewsService.cancelUpcoming(
+          tx,
+          applicationId,
+          application.candidateId,
+          app.job.title,
+        );
+      }
       return app;
     });
+  }
 
-    return updatedApplication;
+  private async changeApplicationStatus<T>(action: (tx: Prisma.TransactionClient) => Promise<T>) {
+    try {
+      return await this.prisma.$transaction(action, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        (error.code === 'P2025' || error.code === 'P2034')
+      ) {
+        throw new ConflictException('Trạng thái hồ sơ đã thay đổi. Vui lòng tải lại.');
+      }
+      throw error;
+    }
   }
 
   /**

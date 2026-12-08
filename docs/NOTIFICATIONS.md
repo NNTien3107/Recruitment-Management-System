@@ -29,6 +29,8 @@ await notificationService.notify(
 
 `candidateUserId` là ID tài khoản `User`. Ba sự kiện lịch phỏng vấn `INTERVIEW_SCHEDULED`, `INTERVIEW_RESCHEDULED` và `INTERVIEW_CANCELLED` nhận payload gồm `jobTitle`, `scheduledAt` (ISO 8601 UTC, ví dụ `date.toISOString()`) và `location` (địa chỉ hoặc liên kết phỏng vấn). Mẫu email hiển thị thời gian UTC.
 
+Khi Recruiter từ chối hồ sơ hoặc ứng viên rút đơn, hệ thống hủy các lịch tương lai còn hiệu lực và lưu thông báo hủy cho ứng viên trong cùng giao dịch. Khi ứng viên rút đơn, hệ thống lưu thêm sự kiện `APPLICATION_WITHDRAWN` với tên ứng viên và vị trí để gửi email cho Recruiter.
+
 Khi tiến trình dừng sau lúc SMTP nhận email và trước lúc PostgreSQL ghi nhận đã gửi, lần chạy tiếp theo có thể gửi lại email đó.
 
 ## Xem thông báo trong ứng dụng
