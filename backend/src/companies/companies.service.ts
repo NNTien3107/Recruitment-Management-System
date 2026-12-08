@@ -106,13 +106,6 @@ export class CompaniesService {
     const company = await this.prisma.company.findUnique({
       where: { id },
       include: {
-        owner: {
-          select: {
-            id: true,
-            email: true,
-            fullName: true,
-          },
-        },
         jobs: {
           where: {
             status: 'APPROVED',
