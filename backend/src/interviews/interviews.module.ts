@@ -9,5 +9,6 @@ import { InterviewsService } from './interviews.service';
   imports: [NotificationsModule, JobsModule],
   controllers: [InterviewsController, CandidateInterviewsController],
   providers: [InterviewsService],
+  exports: [InterviewsService],
 })
 export class InterviewsModule {}

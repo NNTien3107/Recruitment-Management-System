@@ -7,6 +7,7 @@ import {
 import { Test, TestingModule } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import { StorageService } from '../common/storage';
+import { InterviewsService } from '../interviews/interviews.service';
 import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplicationsService } from './applications.service';
@@ -47,6 +48,7 @@ describe('ApplicationsService', () => {
   const mockNotificationService = {
     notify: jest.fn(),
   };
+  const interviews = { cancelUpcoming: jest.fn() };
 
   beforeEach(async () => {
     jest.resetAllMocks();
@@ -65,6 +67,7 @@ describe('ApplicationsService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: StorageService, useValue: mockStorageService },
         { provide: NotificationService, useValue: mockNotificationService },
+        { provide: InterviewsService, useValue: interviews },
       ],
     }).compile();
 
@@ -336,6 +339,7 @@ describe('ApplicationsService', () => {
         id: applicationId,
         candidateId,
         status: 'APPLIED',
+        candidate: { fullName: 'Lan Nguyễn' },
         job: {
           id: 'job-1',
           title: 'Frontend Engineer',
@@ -350,13 +354,15 @@ describe('ApplicationsService', () => {
         job: { id: 'job-1', title: 'Frontend Engineer' },
         statusHistory: [],
       });
+      const history = { id: 'history-1', toStatus: 'WITHDRAWN' };
+      mockPrisma.applicationStatusHistory.create.mockResolvedValue(history);
 
       const result = await service.withdraw(applicationId, candidateId, {
         reason: 'Tìm được việc khác',
       });
 
       expect(mockPrisma.application.update).toHaveBeenCalledWith({
-        where: { id: applicationId },
+        where: { id: applicationId, status: 'APPLIED' },
         data: { status: 'WITHDRAWN' },
         include: {
           job: { select: { id: true, title: true } },
@@ -376,15 +382,22 @@ describe('ApplicationsService', () => {
 
       expect(mockNotificationService.notify).toHaveBeenCalledWith(
         recruiterId,
-        'APPLICATION_STATUS_CHANGED',
+        'APPLICATION_WITHDRAWN',
         {
           jobTitle: 'Frontend Engineer',
-          previousStatus: 'APPLIED',
-          status: 'WITHDRAWN',
+          candidateName: 'Lan Nguyễn',
         },
+        mockPrisma,
+      );
+      expect(interviews.cancelUpcoming).toHaveBeenCalledWith(
+        mockPrisma,
+        applicationId,
+        candidateId,
+        'Frontend Engineer',
       );
 
       expect(result.status).toBe('WITHDRAWN');
+      expect(result.statusHistory).toEqual([history]);
     });
 
     it('rút đơn thành công với ghi chú mặc định khi không truyền reason', async () => {
@@ -392,6 +405,7 @@ describe('ApplicationsService', () => {
         id: applicationId,
         candidateId,
         status: 'REVIEWING',
+        candidate: { fullName: 'Lan Nguyễn' },
         job: {
           id: 'job-1',
           title: 'Backend Engineer',
@@ -417,6 +431,26 @@ describe('ApplicationsService', () => {
         }),
       });
       expect(result.status).toBe('WITHDRAWN');
+    });
+
+    it('trả 409 khi rút đơn xung đột với cập nhật khác và không gửi thông báo', async () => {
+      mockPrisma.application.findUnique.mockResolvedValue({
+        id: applicationId,
+        candidateId,
+        status: 'REVIEWING',
+      });
+      mockPrisma.application.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Concurrent update', {
+          code: 'P2034',
+          clientVersion: 'test',
+        }),
+      );
+
+      await expect(service.withdraw(applicationId, candidateId)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(interviews.cancelUpcoming).not.toHaveBeenCalled();
+      expect(mockNotificationService.notify).not.toHaveBeenCalled();
     });
 
     it('từ chối rút đơn nếu đơn ứng tuyển không tồn tại (NotFoundException)', async () => {

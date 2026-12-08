@@ -17,7 +17,7 @@ export class NotificationService {
   }
 
   async findMine(userId: string, { page, pageSize }: PaginationQueryDto) {
-    const where = { userId };
+    const where = { userId, type: { not: NotificationType.APPLICATION_WITHDRAWN } };
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.notification.findMany({
         where,
