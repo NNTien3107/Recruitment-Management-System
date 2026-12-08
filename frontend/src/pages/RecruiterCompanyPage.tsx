@@ -9,7 +9,6 @@ import { AppLink } from '../components/Router';
 import { useAuth } from '../features/auth/auth-context';
 import type { CompanyDetail } from '../types/models';
 import { formatDate } from '../utils/formatters';
-import { getStoredRecruiterId } from '../utils/recruiter-context';
 
 const COMPANY_SIZE_OPTIONS = [
   '1-50 nhân viên',
@@ -63,7 +62,7 @@ function companyToFormState(company: CompanyDetail): CompanyFormState {
 
 export function RecruiterCompanyPage() {
   const { user } = useAuth();
-  const ownerId = user?.id ?? getStoredRecruiterId();
+  const ownerId = user?.id ?? '';
   const [company, setCompany] = useState<CompanyDetail | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);

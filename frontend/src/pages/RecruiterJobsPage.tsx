@@ -28,7 +28,6 @@ import {
   JOB_TYPE_LABELS,
   LOCATION_OPTIONS,
 } from '../utils/formatters';
-import { getStoredRecruiterId } from '../utils/recruiter-context';
 
 const SUGGESTED_SKILLS = [
   'NodeJS',
@@ -101,7 +100,7 @@ function jobToFormState(job: JobItem): JobFormState {
 
 export function RecruiterJobsPage() {
   const { user } = useAuth();
-  const ownerId = user?.id ?? getStoredRecruiterId();
+  const ownerId = user?.id ?? '';
   const [company, setCompany] = useState<CompanyDetail | null>(null);
   const [checkingCompany, setCheckingCompany] = useState<boolean>(false);
 
