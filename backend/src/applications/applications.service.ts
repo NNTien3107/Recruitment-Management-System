@@ -233,21 +233,28 @@ export class ApplicationsService {
       : 'Ứng viên chủ động rút đơn ứng tuyển';
 
     const updatedApplication = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.application.update({
-        where: { id },
-        data: { status: ApplicationStatus.WITHDRAWN },
-        include: {
-          job: {
-            select: {
-              id: true,
-              title: true,
+      const updated = await tx.application
+        .update({
+          where: { id, status: currentStatus },
+          data: { status: ApplicationStatus.WITHDRAWN },
+          include: {
+            job: {
+              select: {
+                id: true,
+                title: true,
+              },
+            },
+            statusHistory: {
+              orderBy: { createdAt: 'asc' },
             },
           },
-          statusHistory: {
-            orderBy: { createdAt: 'asc' },
-          },
-        },
-      });
+        })
+        .catch((error: unknown) => {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+            throw new ConflictException('Trạng thái đơn ứng tuyển đã thay đổi. Vui lòng tải lại.');
+          }
+          throw error;
+        });
 
       await tx.applicationStatusHistory.create({
         data: {
