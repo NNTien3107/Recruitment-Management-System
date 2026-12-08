@@ -152,7 +152,18 @@ export class CvsService {
   }
 
   async update(id: string, candidateId: string, dto: UpdateCvDto) {
-    await this.findOne(id, candidateId);
+    const existing = await this.findOne(id, candidateId);
+
+    if (dto.isDefault === false && existing.isDefault) {
+      throw new BadRequestException(
+        'Luôn cần có một CV mặc định. Vui lòng chọn CV khác làm mặc định thay thế.',
+      );
+    }
+
+    const trimmedName = dto.name !== undefined ? dto.name.trim() : undefined;
+    if (trimmedName !== undefined && trimmedName.length === 0) {
+      throw new BadRequestException('Tên CV không được để trống');
+    }
 
     return this.prisma.$transaction(async (tx) => {
       if (dto.isDefault === true) {
@@ -165,7 +176,7 @@ export class CvsService {
       return tx.cv.update({
         where: { id },
         data: {
-          ...(dto.name !== undefined && { name: dto.name }),
+          ...(trimmedName !== undefined && { name: trimmedName }),
           ...(dto.isDefault !== undefined && { isDefault: dto.isDefault }),
         },
         select: cvSelect,
