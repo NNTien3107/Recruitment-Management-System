@@ -20,7 +20,15 @@ export interface CreateCompanyPayload {
   size?: string;
 }
 
-export type UpdateCompanyPayload = Omit<Partial<CreateCompanyPayload>, 'ownerId'>;
+export type UpdateCompanyPayload = {
+  name?: string;
+  description?: string | null;
+  website?: string | null;
+  logoUrl?: string | null;
+  address?: string | null;
+  industry?: string | null;
+  size?: string | null;
+};
 
 /**
  * Danh sách công ty công khai

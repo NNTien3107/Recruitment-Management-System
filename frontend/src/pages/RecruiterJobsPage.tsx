@@ -8,6 +8,7 @@ import {
   submitJob,
   updateJob,
   type CreateJobPayload,
+  type UpdateJobPayload,
 } from '../api/jobs.api';
 import { Pagination } from '../components/Pagination';
 import { AppLink } from '../components/Router';
@@ -290,7 +291,48 @@ export function RecruiterJobsPage() {
         );
       } else if (formMode === 'edit' && editingJob) {
         const wasApproved = editingJob.status === 'APPROVED';
-        let updated = await updateJob(editingJob.id, basePayload);
+        const diffPayload: UpdateJobPayload = {};
+
+        const trimmedTitle = form.title.trim();
+        if (trimmedTitle !== editingJob.title) diffPayload.title = trimmedTitle;
+
+        const trimmedDesc = form.description.trim();
+        if (trimmedDesc !== editingJob.description) diffPayload.description = trimmedDesc;
+
+        const nextReq = form.requirements.trim() || null;
+        if (nextReq !== (editingJob.requirements ?? null)) diffPayload.requirements = nextReq;
+
+        const nextBen = form.benefits.trim() || null;
+        if (nextBen !== (editingJob.benefits ?? null)) diffPayload.benefits = nextBen;
+
+        const trimmedLoc = form.location.trim();
+        if (trimmedLoc !== editingJob.location) diffPayload.location = trimmedLoc;
+
+        const skillsChanged =
+          skillsArray.length !== editingJob.skills.length ||
+          skillsArray.some((s, idx) => s !== editingJob.skills[idx]);
+        if (skillsChanged) diffPayload.skills = skillsArray;
+
+        const nextMin = minVal ?? null;
+        if (nextMin !== (editingJob.salaryMin ?? null)) diffPayload.salaryMin = nextMin;
+
+        const nextMax = maxVal ?? null;
+        if (nextMax !== (editingJob.salaryMax ?? null)) diffPayload.salaryMax = nextMax;
+
+        if (form.jobType !== editingJob.jobType) diffPayload.jobType = form.jobType;
+        if (form.level !== editingJob.level) diffPayload.level = form.level;
+
+        const prevDeadlineDate = toDateInputValue(editingJob.deadline);
+        if (form.deadline !== prevDeadlineDate) {
+          diffPayload.deadline = form.deadline
+            ? new Date(`${form.deadline}T23:59:59.999`).toISOString()
+            : null;
+        }
+
+        let updated: JobItem = editingJob;
+        if (Object.keys(diffPayload).length > 0) {
+          updated = await updateJob(editingJob.id, diffPayload);
+        }
         if (
           (editingJob.status === 'DRAFT' || editingJob.status === 'REJECTED') &&
           form.initialStatus === 'PENDING'

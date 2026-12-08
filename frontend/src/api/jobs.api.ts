@@ -33,7 +33,19 @@ export interface CreateJobPayload {
   deadline?: string;
 }
 
-export type UpdateJobPayload = Omit<Partial<CreateJobPayload>, 'recruiterId'>;
+export type UpdateJobPayload = {
+  title?: string;
+  description?: string;
+  requirements?: string | null;
+  benefits?: string | null;
+  location?: string;
+  skills?: string[];
+  salaryMin?: number | null;
+  salaryMax?: number | null;
+  jobType?: JobType;
+  level?: JobLevel;
+  deadline?: string | null;
+};
 
 /**
  * Tìm kiếm và lọc việc làm công khai (UC05, FR-17 -> FR-19)
