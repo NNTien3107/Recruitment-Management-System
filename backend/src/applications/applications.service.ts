@@ -35,6 +35,7 @@ export class ApplicationsService {
     private readonly prisma: PrismaService,
     private readonly storageService: StorageService,
     private readonly notificationService: NotificationService,
+    private readonly interviewsService: InterviewsService,
   ) {}
 
   /**
@@ -301,7 +302,7 @@ export class ApplicationsService {
           throw error;
         });
 
-      await tx.applicationStatusHistory.create({
+      const history = await tx.applicationStatusHistory.create({
         data: {
           applicationId: id,
           fromStatus: currentStatus,
@@ -510,19 +511,12 @@ export class ApplicationsService {
     }
 
     // Cập nhật trạng thái và ghi log lịch sử trong cùng Transaction
-    const updatedApplication = await this.prisma.$transaction(async (tx) => {
-      const app = await tx.application
-        .update({
-          where: { id: applicationId, status: currentStatus },
-          data: { status: newStatus },
-          include: { job: { select: { title: true } } },
-        })
-        .catch((error: unknown) => {
-          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-            throw new ConflictException('Trạng thái hồ sơ đã thay đổi. Vui lòng tải lại.');
-          }
-          throw error;
-        });
+    return this.changeApplicationStatus(async (tx) => {
+      const app = await tx.application.update({
+        where: { id: applicationId, status: currentStatus },
+        data: { status: newStatus },
+        include: { job: { select: { title: true } } },
+      });
 
       await tx.applicationStatusHistory.create({
         data: {
@@ -553,10 +547,32 @@ export class ApplicationsService {
         },
         tx,
       );
+      if (newStatus === ApplicationStatus.REJECTED || newStatus === ApplicationStatus.WITHDRAWN) {
+        await this.interviewsService.cancelUpcoming(
+          tx,
+          applicationId,
+          application.candidateId,
+          app.job.title,
+        );
+      }
       return app;
     });
+  }
 
-    return updatedApplication;
+  private async changeApplicationStatus<T>(action: (tx: Prisma.TransactionClient) => Promise<T>) {
+    try {
+      return await this.prisma.$transaction(action, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        (error.code === 'P2025' || error.code === 'P2034')
+      ) {
+        throw new ConflictException('Trạng thái hồ sơ đã thay đổi. Vui lòng tải lại.');
+      }
+      throw error;
+    }
   }
 
   /**

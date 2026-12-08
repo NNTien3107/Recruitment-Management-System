@@ -8,6 +8,7 @@ import {
 import { Test, TestingModule } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import { StorageService } from '../common/storage';
+import { InterviewsService } from '../interviews/interviews.service';
 import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApplicationsService, applicationCvSelect } from './applications.service';
@@ -53,6 +54,7 @@ describe('ApplicationsService', () => {
   const mockNotificationService = {
     notify: jest.fn(),
   };
+  const interviews = { cancelUpcoming: jest.fn() };
 
   beforeEach(async () => {
     jest.resetAllMocks();
@@ -73,6 +75,7 @@ describe('ApplicationsService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: StorageService, useValue: mockStorageService },
         { provide: NotificationService, useValue: mockNotificationService },
+        { provide: InterviewsService, useValue: interviews },
       ],
     }).compile();
 
@@ -578,12 +581,25 @@ describe('ApplicationsService', () => {
           candidateId,
           status: 'WITHDRAWN',
         });
+    it('rút đơn thành công khi ở trạng thái hợp lệ (APPLIED) và ghi log lịch sử, gửi thông báo', async () => {
+      mockPrisma.application.findUnique.mockResolvedValue({
+        id: applicationId,
+        candidateId,
+        status: 'APPLIED',
+        candidate: { fullName: 'Lan Nguyễn' },
+        job: {
+          id: 'job-1',
+          title: 'Frontend Engineer',
+          company: { ownerId: recruiterId },
+        },
       });
 
       mockPrisma.applicationStatusHistory.create.mockImplementation(() => {
         callOrder.push('createStatusHistory');
         return Promise.resolve({ id: 'h-2' });
       });
+      const history = { id: 'history-1', toStatus: 'WITHDRAWN' };
+      mockPrisma.applicationStatusHistory.create.mockResolvedValue(history);
 
       mockPrisma.interview.findMany.mockResolvedValue([
         {

@@ -58,6 +58,29 @@ export class InterviewsService {
     });
   }
 
+  async cancelUpcoming(
+    tx: Prisma.TransactionClient,
+    applicationId: string,
+    candidateId: string,
+    jobTitle: string,
+  ) {
+    const cancelledAt = new Date();
+    const interviews = await tx.interview.updateManyAndReturn({
+      where: { applicationId, scheduledAt: { gt: cancelledAt }, cancelledAt: null },
+      data: { cancelledAt },
+      select: { scheduledAt: true, location: true },
+    });
+
+    for (const interview of interviews) {
+      await this.notifications.notify(
+        candidateId,
+        'INTERVIEW_CANCELLED',
+        this.payload(interview, jobTitle),
+        tx,
+      );
+    }
+  }
+
   create(applicationId: string, recruiterId: string, dto: InterviewScheduleDto) {
     const scheduledAt = this.futureTime(dto.scheduledAt);
     return this.changeInterview(async (tx) => {
@@ -164,7 +187,7 @@ export class InterviewsService {
     return date;
   }
 
-  private payload(interview: Interview, jobTitle: string) {
+  private payload(interview: Pick<Interview, 'scheduledAt' | 'location'>, jobTitle: string) {
     return {
       jobTitle,
       scheduledAt: interview.scheduledAt.toISOString(),

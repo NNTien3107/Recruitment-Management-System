@@ -22,14 +22,15 @@ describe('NotificationService.findMine', () => {
       pageSize: 1,
     });
 
+    const where = { userId: 'current-candidate', type: { not: 'APPLICATION_WITHDRAWN' } };
     expect(findMany).toHaveBeenCalledWith({
-      where: { userId: 'current-candidate' },
+      where,
       select: { id: true, type: true, payload: true, createdAt: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: 1,
       take: 1,
     });
-    expect(count).toHaveBeenCalledWith({ where: { userId: 'current-candidate' } });
+    expect(count).toHaveBeenCalledWith({ where });
     expect(result).toEqual({
       items: [row],
       meta: { page: 2, pageSize: 1, total: 2, totalPages: 2 },
