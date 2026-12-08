@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchPublicJobs } from '../api/jobs.api';
+import { ApplyJobModal } from '../components/ApplyJobModal';
 import { AppLink } from '../components/Router';
 import {
   ArrowUpRightIcon,
   BanknoteIcon,
   BriefcaseIcon,
   BuildingIcon,
-  CheckCircleIcon,
   ClockIcon,
   ExternalLinkIcon,
   GlobeIcon,
@@ -17,6 +17,7 @@ import {
   SlidersIcon,
   XIcon,
 } from '../components/ui/Icons';
+import { useAuth } from '../features/auth/auth-context';
 import type {
   JobItem,
   JobLevel,
@@ -85,6 +86,8 @@ function JobDetailSkeleton() {
 
 export function JobsSearchPage() {
   const navigate = useNavigate();
+  const routerLocation = useLocation();
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
 
   const initialKeyword = searchParams.get('keyword') ?? '';
@@ -128,7 +131,23 @@ export function JobsSearchPage() {
 
   // Job đang được chọn trong Split-View (cột phải)
   const [selectedJobId, setSelectedJobId] = useState<string | null>(initialSelectedId);
-  const [applyNoticeJobId, setApplyNoticeJobId] = useState<string | null>(null);
+  const [applyModalJob, setApplyModalJob] = useState<JobItem | null>(null);
+  const [applyRoleNotice, setApplyRoleNotice] = useState<string | null>(null);
+
+  const handleOpenApply = (job: JobItem) => {
+    if (!user) {
+      void navigate('/login', {
+        state: { from: `${routerLocation.pathname}${routerLocation.search}` },
+      });
+      return;
+    }
+    if (user.role !== 'CANDIDATE') {
+      setApplyRoleNotice('Chỉ tài khoản Ứng viên mới có thể nộp hồ sơ ứng tuyển.');
+      return;
+    }
+    setApplyRoleNotice(null);
+    setApplyModalJob(job);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -785,10 +804,9 @@ export function JobsSearchPage() {
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
-                    {/* TODO: Kết nối modal ứng tuyển (UC09 - Oanh) */}
                     <button
                       type="button"
-                      onClick={() => setApplyNoticeJobId(selectedJob.id)}
+                      onClick={() => handleOpenApply(selectedJob)}
                       className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-slate-900 px-5 text-sm font-semibold text-white transition-colors hover:bg-slate-800"
                     >
                       Ứng tuyển ngay
@@ -804,22 +822,27 @@ export function JobsSearchPage() {
                   </div>
                 </div>
 
-                {applyNoticeJobId === selectedJob.id && (
+                {applyRoleNotice && (
                   <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-900">
-                    <span className="inline-flex items-center gap-2">
-                      <CheckCircleIcon size={15} className="shrink-0 text-blue-700" />
-                      Tính năng nộp hồ sơ ứng tuyển trực tuyến đang được hoàn thiện và sẽ sớm ra
-                      mắt.
-                    </span>
+                    <span>{applyRoleNotice}</span>
                     <button
                       type="button"
-                      onClick={() => setApplyNoticeJobId(null)}
+                      onClick={() => setApplyRoleNotice(null)}
                       className="cursor-pointer rounded p-1 text-blue-700 hover:bg-blue-100"
                       aria-label="Đóng thông báo"
                     >
                       <XIcon size={14} />
                     </button>
                   </div>
+                )}
+
+                {applyModalJob && (
+                  <ApplyJobModal
+                    jobId={applyModalJob.id}
+                    jobTitle={applyModalJob.title}
+                    companyName={applyModalJob.company?.name}
+                    onClose={() => setApplyModalJob(null)}
+                  />
                 )}
               </div>
 
