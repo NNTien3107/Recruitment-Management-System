@@ -15,7 +15,6 @@ export const cvSelect = {
   id: true,
   candidateId: true,
   name: true,
-  fileKey: true,
   originalName: true,
   mimeType: true,
   fileSize: true,
@@ -179,7 +178,15 @@ export class CvsService {
   }
 
   async delete(id: string, candidateId: string) {
-    const cv = await this.findOne(id, candidateId);
+    const cv = await this.prisma.cv.findUnique({ where: { id } });
+
+    if (!cv) {
+      throw new NotFoundException('Không tìm thấy thông tin CV');
+    }
+
+    if (cv.candidateId !== candidateId) {
+      throw new ForbiddenException('Bạn không có quyền truy cập CV này');
+    }
 
     const activeApplicationsCount = await this.prisma.application.count({
       where: { cvId: id },

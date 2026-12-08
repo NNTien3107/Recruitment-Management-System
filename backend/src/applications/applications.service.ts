@@ -132,7 +132,6 @@ export class ApplicationsService {
               id: true,
               name: true,
               originalName: true,
-              fileKey: true,
             },
           },
           statusHistory: {
@@ -328,7 +327,6 @@ export class ApplicationsService {
               id: true,
               name: true,
               originalName: true,
-              fileKey: true,
               fileSize: true,
               mimeType: true,
             },
