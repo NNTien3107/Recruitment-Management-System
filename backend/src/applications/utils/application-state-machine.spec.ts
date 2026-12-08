@@ -74,6 +74,63 @@ describe('ApplicationStateMachine (canTransition)', () => {
     });
   });
 
+  describe('Phân quyền theo Actor (CANDIDATE vs RECRUITER - H3)', () => {
+    const nonTerminalStatuses: ApplicationStatus[] = [
+      ApplicationStatus.APPLIED,
+      ApplicationStatus.REVIEWING,
+      ApplicationStatus.INTERVIEW_SCHEDULED,
+      ApplicationStatus.OFFERED,
+    ];
+
+    it('RECRUITER tuyệt đối không được phép chuyển sang WITHDRAWN từ bất kỳ trạng thái nào', () => {
+      for (const status of Object.values(ApplicationStatus)) {
+        expect(canTransition(status, ApplicationStatus.WITHDRAWN, 'RECRUITER')).toBe(false);
+        expect(getAllowedTransitions(status, 'RECRUITER')).not.toContain(
+          ApplicationStatus.WITHDRAWN,
+        );
+      }
+    });
+
+    it('RECRUITER vẫn giữ đầy đủ các bước chuyển nghiệp vụ tuyển dụng hợp lệ', () => {
+      expect(getAllowedTransitions(ApplicationStatus.APPLIED, 'RECRUITER')).toEqual([
+        ApplicationStatus.REVIEWING,
+        ApplicationStatus.REJECTED,
+      ]);
+      expect(getAllowedTransitions(ApplicationStatus.REVIEWING, 'RECRUITER')).toEqual([
+        ApplicationStatus.INTERVIEW_SCHEDULED,
+        ApplicationStatus.REJECTED,
+      ]);
+      expect(getAllowedTransitions(ApplicationStatus.INTERVIEW_SCHEDULED, 'RECRUITER')).toEqual([
+        ApplicationStatus.OFFERED,
+        ApplicationStatus.REVIEWING,
+        ApplicationStatus.REJECTED,
+      ]);
+      expect(getAllowedTransitions(ApplicationStatus.OFFERED, 'RECRUITER')).toEqual([
+        ApplicationStatus.ACCEPTED,
+        ApplicationStatus.REJECTED,
+      ]);
+    });
+
+    it('CANDIDATE chỉ được phép chuyển sang WITHDRAWN khi đơn chưa ở trạng thái kết thúc', () => {
+      for (const from of nonTerminalStatuses) {
+        expect(canTransition(from, ApplicationStatus.WITHDRAWN, 'CANDIDATE')).toBe(true);
+        expect(canTransition(from, ApplicationStatus.REVIEWING, 'CANDIDATE')).toBe(false);
+        expect(canTransition(from, ApplicationStatus.REJECTED, 'CANDIDATE')).toBe(false);
+        expect(canTransition(from, ApplicationStatus.ACCEPTED, 'CANDIDATE')).toBe(false);
+      }
+
+      expect(
+        canTransition(ApplicationStatus.ACCEPTED, ApplicationStatus.WITHDRAWN, 'CANDIDATE'),
+      ).toBe(false);
+      expect(
+        canTransition(ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN, 'CANDIDATE'),
+      ).toBe(false);
+      expect(
+        canTransition(ApplicationStatus.WITHDRAWN, ApplicationStatus.WITHDRAWN, 'CANDIDATE'),
+      ).toBe(false);
+    });
+  });
+
   describe('Từ các trạng thái kết thúc (Terminal States)', () => {
     it('từ chối mọi chuyển đổi từ ACCEPTED', () => {
       expect(isTerminalStatus(ApplicationStatus.ACCEPTED)).toBe(true);

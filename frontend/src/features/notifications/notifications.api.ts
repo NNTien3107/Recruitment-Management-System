@@ -6,12 +6,17 @@ type StatusChanged = {
   payload: { jobTitle: string; previousStatus: string; status: string };
 };
 
+type ApplicationWithdrawn = {
+  type: 'APPLICATION_WITHDRAWN';
+  payload: { jobTitle: string; candidateName: string; reason?: string };
+};
+
 type InterviewChanged = {
   type: 'INTERVIEW_SCHEDULED' | 'INTERVIEW_RESCHEDULED' | 'INTERVIEW_CANCELLED';
   payload: { jobTitle: string; scheduledAt: string; location: string };
 };
 
-export type CandidateNotification = (StatusChanged | InterviewChanged) & {
+export type CandidateNotification = (StatusChanged | ApplicationWithdrawn | InterviewChanged) & {
   id: string;
   createdAt: string;
 };

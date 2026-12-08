@@ -3,13 +3,15 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  ValidationPipe,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import { StorageService } from '../common/storage';
 import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { ApplicationsService } from './applications.service';
+import { ApplicationsService, applicationCvSelect } from './applications.service';
+import { QueryApplicationsDto } from './dto/query-applications.dto';
 
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unnecessary-type-assertion */
 describe('ApplicationsService', () => {
@@ -31,6 +33,10 @@ describe('ApplicationsService', () => {
     },
     applicationStatusHistory: {
       create: jest.fn(),
+    },
+    interview: {
+      findMany: jest.fn(),
+      updateMany: jest.fn(),
     },
     $transaction: jest.fn((callbackOrArray) => {
       if (typeof callbackOrArray === 'function') {
@@ -58,6 +64,8 @@ describe('ApplicationsService', () => {
       }
       return Promise.all(callbackOrArray);
     });
+    mockPrisma.interview.findMany.mockResolvedValue([]);
+    mockPrisma.interview.updateMany.mockResolvedValue({ count: 0 });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -174,6 +182,39 @@ describe('ApplicationsService', () => {
 
       await expect(service.apply(candidateId, dto)).rejects.toBeInstanceOf(BadRequestException);
     });
+
+    it('vẫn cho phép ứng tuyển đến hết ngày hạn nộp theo giờ Việt Nam dù deadline lưu 00:00 UTC, và chặn khi sang ngày hôm sau (M5)', async () => {
+      jest.useFakeTimers();
+      try {
+        // 22:30 tối ngày 08/12/2026 theo giờ Việt Nam (tức 15:30 UTC cùng ngày)
+        jest.setSystemTime(new Date('2026-12-08T22:30:00+07:00'));
+
+        mockPrisma.cv.findUnique.mockResolvedValue({ id: 'cv-1', candidateId });
+        // Deadline được lưu dưới dạng 00:00 UTC ngày 08/12/2026 (07:00 sáng giờ VN)
+        mockPrisma.job.findUnique.mockResolvedValue({
+          id: 'job-1',
+          status: 'APPROVED',
+          deletedAt: null,
+          deadline: new Date('2026-12-08T00:00:00.000Z'),
+        });
+        mockPrisma.application.findUnique.mockResolvedValue(null);
+        mockPrisma.application.create.mockResolvedValue({
+          id: 'app-late-evening',
+          candidateId,
+          jobId: 'job-1',
+          status: 'APPLIED',
+        });
+
+        const allowed = await service.apply(candidateId, dto);
+        expect(allowed.id).toBe('app-late-evening');
+
+        // Bước sang 00:01 sáng ngày 09/12/2026 giờ Việt Nam (tức 17:01 UTC ngày 08/12) -> hết hạn
+        jest.setSystemTime(new Date('2026-12-09T00:01:00+07:00'));
+        await expect(service.apply(candidateId, dto)).rejects.toBeInstanceOf(BadRequestException);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   describe('updateStatus (UC18 & State Machine)', () => {
@@ -277,6 +318,170 @@ describe('ApplicationsService', () => {
         }),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
+
+    it('chặn Recruiter chuyển đơn sang WITHDRAWN thay ứng viên (H3)', async () => {
+      mockPrisma.application.findUnique.mockResolvedValue({
+        id: applicationId,
+        status: 'APPLIED',
+        candidateId: 'cand-1',
+        job: { company: { ownerId: recruiterId }, title: 'NodeJS Developer' },
+      });
+
+      await expect(
+        service.updateStatus(applicationId, recruiterId, {
+          status: 'WITHDRAWN' as any,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(mockPrisma.application.update).not.toHaveBeenCalled();
+      expect(mockNotificationService.notify).not.toHaveBeenCalled();
+    });
+
+    it('hủy các lịch phỏng vấn tương lai và gửi thông báo INTERVIEW_CANCELLED khi Recruiter từ chối đơn (M3)', async () => {
+      const futureDate = new Date(Date.now() + 3600_000);
+      mockPrisma.application.findUnique.mockResolvedValue({
+        id: applicationId,
+        status: 'INTERVIEW_SCHEDULED',
+        candidateId: 'cand-1',
+        job: { company: { ownerId: recruiterId }, title: 'NodeJS Developer' },
+      });
+      mockPrisma.application.update.mockResolvedValue({
+        id: applicationId,
+        status: 'REJECTED',
+        job: { title: 'NodeJS Developer' },
+      });
+      mockPrisma.interview.findMany.mockResolvedValue([
+        {
+          id: 'int-future-1',
+          applicationId,
+          scheduledAt: futureDate,
+          location: 'Google Meet',
+          cancelledAt: null,
+        },
+      ]);
+      mockPrisma.interview.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.updateStatus(applicationId, recruiterId, {
+        status: 'REJECTED' as any,
+        note: 'Không phù hợp',
+      });
+
+      expect(mockPrisma.interview.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            applicationId,
+            cancelledAt: null,
+            scheduledAt: { gt: expect.any(Date) },
+          }),
+        }),
+      );
+      expect(mockPrisma.interview.updateMany).toHaveBeenCalledWith({
+        where: { id: 'int-future-1', cancelledAt: null },
+        data: { cancelledAt: expect.any(Date) },
+      });
+      expect(mockNotificationService.notify).toHaveBeenCalledWith(
+        'cand-1',
+        'INTERVIEW_CANCELLED',
+        {
+          jobTitle: 'NodeJS Developer',
+          scheduledAt: futureDate.toISOString(),
+          location: 'Google Meet',
+        },
+        mockPrisma,
+      );
+      expect(mockNotificationService.notify).toHaveBeenCalledWith(
+        'cand-1',
+        'APPLICATION_STATUS_CHANGED',
+        expect.objectContaining({
+          previousStatus: 'INTERVIEW_SCHEDULED',
+          status: 'REJECTED',
+        }),
+        mockPrisma,
+      );
+    });
+  });
+
+  describe('Ẩn fileKey và giới hạn keyword (L2 & L14)', () => {
+    it('không bao gồm fileKey trong applicationCvSelect và các truy vấn danh sách/chi tiết đơn (L2)', async () => {
+      expect('fileKey' in applicationCvSelect).toBe(false);
+
+      mockPrisma.application.findMany.mockResolvedValue([]);
+      mockPrisma.application.count.mockResolvedValue(0);
+
+      await service.getMyApplications('cand-1', { page: 1, pageSize: 10 });
+      expect(mockPrisma.application.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include: expect.objectContaining({
+            cv: { select: applicationCvSelect },
+          }),
+        }),
+      );
+
+      mockPrisma.job.findUnique.mockResolvedValue({
+        id: 'job-1',
+        company: { ownerId: 'recruiter-1' },
+      });
+      await service.getJobApplicationsForRecruiter('job-1', 'recruiter-1', {
+        page: 1,
+        pageSize: 10,
+      });
+      expect(mockPrisma.application.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          include: expect.objectContaining({
+            cv: { select: applicationCvSelect },
+          }),
+        }),
+      );
+
+      mockPrisma.application.findUnique.mockResolvedValueOnce({
+        id: 'app-1',
+        candidateId: 'cand-1',
+        job: { company: { ownerId: 'recruiter-1' } },
+      });
+      await service.getMyApplicationDetail('app-1', 'cand-1');
+      expect(mockPrisma.application.findUnique).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          include: expect.objectContaining({
+            cv: { select: applicationCvSelect },
+          }),
+        }),
+      );
+
+      mockPrisma.application.findUnique.mockResolvedValueOnce({
+        id: 'app-1',
+        candidateId: 'cand-1',
+        job: { company: { ownerId: 'recruiter-1' } },
+      });
+      await service.getApplicationDetailForRecruiter('app-1', 'recruiter-1');
+      expect(mockPrisma.application.findUnique).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          include: expect.objectContaining({
+            cv: { select: applicationCvSelect },
+          }),
+        }),
+      );
+    });
+
+    it('từ chối keyword vượt quá 100 ký tự trong QueryApplicationsDto (L14)', async () => {
+      const pipe = new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      });
+
+      await expect(
+        pipe.transform(
+          { keyword: 'a'.repeat(101), page: '1', pageSize: '10' },
+          { type: 'query', metatype: QueryApplicationsDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      const valid = (await pipe.transform(
+        { keyword: '  NodeJS  ', page: '1', pageSize: '10' },
+        { type: 'query', metatype: QueryApplicationsDto },
+      )) as QueryApplicationsDto;
+      expect(valid.keyword).toBe('NodeJS');
+    });
   });
 
   describe('getJobApplicationsForRecruiter (UC16)', () => {
@@ -331,80 +536,144 @@ describe('ApplicationsService', () => {
     const candidateId = 'cand-123';
     const recruiterId = 'recruiter-owner';
 
-    it('rút đơn thành công khi ở trạng thái hợp lệ (APPLIED) và ghi log lịch sử, gửi thông báo', async () => {
-      mockPrisma.application.findUnique.mockResolvedValue({
-        id: applicationId,
-        candidateId,
-        status: 'APPLIED',
-        job: {
-          id: 'job-1',
-          title: 'Frontend Engineer',
-          company: { ownerId: recruiterId },
-        },
+    it('rút đơn thành công với khóa lạc quan, hủy lịch phỏng vấn tương lai, trả về timeline có WITHDRAWN và gửi APPLICATION_WITHDRAWN trong transaction (M1, M2, M3, L1)', async () => {
+      const callOrder: string[] = [];
+      const futureInterviewDate = new Date(Date.now() + 7200_000);
+
+      mockPrisma.application.findUnique
+        .mockResolvedValueOnce({
+          id: applicationId,
+          candidateId,
+          status: 'INTERVIEW_SCHEDULED',
+          candidate: { fullName: 'Nguyễn Văn Ứng Viên' },
+          job: {
+            id: 'job-1',
+            title: 'Frontend Engineer',
+            company: { ownerId: recruiterId },
+          },
+        })
+        .mockImplementationOnce(() => {
+          callOrder.push('refetchWithTimeline');
+          return Promise.resolve({
+            id: applicationId,
+            candidateId,
+            status: 'WITHDRAWN',
+            job: { id: 'job-1', title: 'Frontend Engineer' },
+            statusHistory: [
+              { id: 'h-1', fromStatus: null, toStatus: 'APPLIED' },
+              {
+                id: 'h-2',
+                fromStatus: 'INTERVIEW_SCHEDULED',
+                toStatus: 'WITHDRAWN',
+                note: 'Ứng viên rút đơn: Tìm được việc khác',
+              },
+            ],
+          });
+        });
+
+      mockPrisma.application.update.mockImplementation(() => {
+        callOrder.push('updateStatus');
+        return Promise.resolve({
+          id: applicationId,
+          candidateId,
+          status: 'WITHDRAWN',
+        });
       });
 
-      mockPrisma.application.update.mockResolvedValue({
-        id: applicationId,
-        candidateId,
-        status: 'WITHDRAWN',
-        job: { id: 'job-1', title: 'Frontend Engineer' },
-        statusHistory: [],
+      mockPrisma.applicationStatusHistory.create.mockImplementation(() => {
+        callOrder.push('createStatusHistory');
+        return Promise.resolve({ id: 'h-2' });
       });
+
+      mockPrisma.interview.findMany.mockResolvedValue([
+        {
+          id: 'int-future',
+          applicationId,
+          scheduledAt: futureInterviewDate,
+          location: 'Tầng 5, Tòa nhà ABC',
+          cancelledAt: null,
+        },
+      ]);
+      mockPrisma.interview.updateMany.mockResolvedValue({ count: 1 });
 
       const result = await service.withdraw(applicationId, candidateId, {
         reason: 'Tìm được việc khác',
       });
 
       expect(mockPrisma.application.update).toHaveBeenCalledWith({
-        where: { id: applicationId },
+        where: { id: applicationId, status: 'INTERVIEW_SCHEDULED' },
         data: { status: 'WITHDRAWN' },
-        include: {
-          job: { select: { id: true, title: true } },
-          statusHistory: { orderBy: { createdAt: 'asc' } },
-        },
       });
 
       expect(mockPrisma.applicationStatusHistory.create).toHaveBeenCalledWith({
         data: {
           applicationId,
-          fromStatus: 'APPLIED',
+          fromStatus: 'INTERVIEW_SCHEDULED',
           toStatus: 'WITHDRAWN',
           changedById: candidateId,
           note: 'Ứng viên rút đơn: Tìm được việc khác',
         },
       });
 
+      // Đảm bảo tạo dòng lịch sử trước khi đọc lại timeline (L1)
+      expect(callOrder).toEqual(['updateStatus', 'createStatusHistory', 'refetchWithTimeline']);
+
+      expect(mockPrisma.interview.updateMany).toHaveBeenCalledWith({
+        where: { id: 'int-future', cancelledAt: null },
+        data: { cancelledAt: expect.any(Date) },
+      });
       expect(mockNotificationService.notify).toHaveBeenCalledWith(
-        recruiterId,
-        'APPLICATION_STATUS_CHANGED',
+        candidateId,
+        'INTERVIEW_CANCELLED',
         {
           jobTitle: 'Frontend Engineer',
-          previousStatus: 'APPLIED',
-          status: 'WITHDRAWN',
+          scheduledAt: futureInterviewDate.toISOString(),
+          location: 'Tầng 5, Tòa nhà ABC',
         },
+        mockPrisma,
+      );
+
+      expect(mockNotificationService.notify).toHaveBeenCalledWith(
+        recruiterId,
+        'APPLICATION_WITHDRAWN',
+        {
+          jobTitle: 'Frontend Engineer',
+          candidateName: 'Nguyễn Văn Ứng Viên',
+          reason: 'Tìm được việc khác',
+        },
+        mockPrisma,
       );
 
       expect(result.status).toBe('WITHDRAWN');
+      expect(result.statusHistory).toHaveLength(2);
+      expect(result.statusHistory[1].toStatus).toBe('WITHDRAWN');
     });
 
     it('rút đơn thành công với ghi chú mặc định khi không truyền reason', async () => {
-      mockPrisma.application.findUnique.mockResolvedValue({
-        id: applicationId,
-        candidateId,
-        status: 'REVIEWING',
-        job: {
-          id: 'job-1',
-          title: 'Backend Engineer',
-          company: { ownerId: recruiterId },
-        },
-      });
+      mockPrisma.application.findUnique
+        .mockResolvedValueOnce({
+          id: applicationId,
+          candidateId,
+          status: 'REVIEWING',
+          candidate: { fullName: 'Nguyễn Văn Ứng Viên' },
+          job: {
+            id: 'job-1',
+            title: 'Backend Engineer',
+            company: { ownerId: recruiterId },
+          },
+        })
+        .mockResolvedValueOnce({
+          id: applicationId,
+          candidateId,
+          status: 'WITHDRAWN',
+          job: { id: 'job-1', title: 'Backend Engineer' },
+          statusHistory: [{ id: 'h-new', fromStatus: 'REVIEWING', toStatus: 'WITHDRAWN' }],
+        });
 
       mockPrisma.application.update.mockResolvedValue({
         id: applicationId,
         candidateId,
         status: 'WITHDRAWN',
-        job: { id: 'job-1', title: 'Backend Engineer' },
-        statusHistory: [],
       });
 
       const result = await service.withdraw(applicationId, candidateId);
@@ -416,7 +685,43 @@ describe('ApplicationsService', () => {
           toStatus: 'WITHDRAWN',
         }),
       });
+      expect(mockNotificationService.notify).toHaveBeenCalledWith(
+        recruiterId,
+        'APPLICATION_WITHDRAWN',
+        {
+          jobTitle: 'Backend Engineer',
+          candidateName: 'Nguyễn Văn Ứng Viên',
+        },
+        mockPrisma,
+      );
       expect(result.status).toBe('WITHDRAWN');
+    });
+
+    it('trả về ConflictException (409) khi Recruiter đổi trạng thái đồng thời lúc ứng viên rút đơn (M1)', async () => {
+      mockPrisma.application.findUnique.mockResolvedValueOnce({
+        id: applicationId,
+        candidateId,
+        status: 'REVIEWING',
+        candidate: { fullName: 'Nguyễn Văn Ứng Viên' },
+        job: {
+          id: 'job-1',
+          title: 'Backend Engineer',
+          company: { ownerId: recruiterId },
+        },
+      });
+      mockPrisma.application.update.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('Record not found', {
+          code: 'P2025',
+          clientVersion: 'test',
+        }),
+      );
+
+      await expect(service.withdraw(applicationId, candidateId)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+
+      expect(mockPrisma.applicationStatusHistory.create).not.toHaveBeenCalled();
+      expect(mockNotificationService.notify).not.toHaveBeenCalled();
     });
 
     it('từ chối rút đơn nếu đơn ứng tuyển không tồn tại (NotFoundException)', async () => {

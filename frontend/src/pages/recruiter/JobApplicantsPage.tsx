@@ -1,11 +1,21 @@
 import axios from 'axios';
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useInRouterContext, useSearchParams } from 'react-router-dom';
 import { applicationApi } from '../../api/applicationApi';
 import type { ApplicationItem, ApplicationStatus } from '../../api/applicationApi';
 import type { EducationItem, ExperienceItem } from '../../api/candidateApi';
+import { fetchRecruiterJobs } from '../../api/jobs.api';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { Pagination } from '../../components/Pagination';
 import { getErrorMessage } from '../../lib/errors';
+import type { JobItem, PaginationMeta } from '../../types/models';
+import { JOB_STATUS_LABELS } from '../../utils/formatters';
+
+const PAGE_SIZE = 10;
+const SEARCH_DEBOUNCE_MS = 400;
+const JOBS_FETCH_PAGE_SIZE = 50;
+const MAX_JOBS_PAGES = 10;
 
 function resolveErrorText(err: unknown): string {
   if (axios.isAxiosError(err)) {
@@ -17,12 +27,12 @@ function resolveErrorText(err: unknown): string {
   return 'Đã có lỗi xảy ra, vui lòng thử lại';
 }
 
-// Các trạng thái tiếp theo hợp lệ theo state machine
+// Các trạng thái tiếp theo hợp lệ dành cho Nhà tuyển dụng (UC18 - H3: không bao gồm WITHDRAWN)
 const ALLOWED_TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
-  APPLIED: ['REVIEWING', 'REJECTED', 'WITHDRAWN'],
-  REVIEWING: ['INTERVIEW_SCHEDULED', 'REJECTED', 'WITHDRAWN'],
-  INTERVIEW_SCHEDULED: ['OFFERED', 'REVIEWING', 'REJECTED', 'WITHDRAWN'],
-  OFFERED: ['ACCEPTED', 'REJECTED', 'WITHDRAWN'],
+  APPLIED: ['REVIEWING', 'REJECTED'],
+  REVIEWING: ['INTERVIEW_SCHEDULED', 'REJECTED'],
+  INTERVIEW_SCHEDULED: ['OFFERED', 'REVIEWING', 'REJECTED'],
+  OFFERED: ['ACCEPTED', 'REJECTED'],
   ACCEPTED: [],
   REJECTED: [],
   WITHDRAWN: [],
@@ -35,18 +45,40 @@ const STATUS_LABELS: Record<ApplicationStatus, string> = {
   OFFERED: 'Gửi lời mời nhận việc (Offer)',
   ACCEPTED: 'Chấp nhận offer / Trúng tuyển',
   REJECTED: 'Từ chối ứng viên',
-  WITHDRAWN: 'Ứng viên rút đơn',
+  WITHDRAWN: 'Đã rút đơn',
 };
 
-export const JobApplicantsPage: React.FC = () => {
-  const [jobId, setJobId] = useState(
-    () => new URLSearchParams(window.location.search).get('jobId') || '',
-  );
+interface JobApplicantsContentProps {
+  initialJobId: string;
+  onSyncJobIdToUrl?: (nextJobId: string) => void;
+}
+
+const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
+  initialJobId,
+  onSyncJobIdToUrl,
+}) => {
+  const inRouter = useInRouterContext();
+
+  // Danh sách tin tuyển dụng của chính Recruiter (M6)
+  const [recruiterJobs, setRecruiterJobs] = useState<JobItem[]>([]);
+  const [jobsLoading, setJobsLoading] = useState<boolean>(true);
+  const [jobsError, setJobsError] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string>('');
+
+  // Danh sách ứng viên & phân trang (M7)
   const [applicants, setApplicants] = useState<ApplicationItem[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta>({
+    page: 1,
+    pageSize: PAGE_SIZE,
+    total: 0,
+    totalPages: 0,
+  });
+  const [page, setPage] = useState<number>(1);
   const [loading, setLoading] = useState(false);
   const [downloadingAppId, setDownloadingAppId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | ''>('');
   const [keyword, setKeyword] = useState('');
+  const [appliedKeyword, setAppliedKeyword] = useState('');
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Detail Modal state (UC17)
@@ -58,33 +90,133 @@ export const JobApplicantsPage: React.FC = () => {
   const [statusNote, setStatusNote] = useState('');
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
+  // Tải danh sách tin tuyển dụng thuộc sở hữu của Recruiter hiện tại
+  const loadRecruiterJobs = useCallback(async () => {
+    setJobsLoading(true);
+    setJobsError(null);
+    try {
+      const firstPage = await fetchRecruiterJobs({
+        page: 1,
+        pageSize: JOBS_FETCH_PAGE_SIZE,
+      });
+      let allJobs = [...firstPage.data];
+      const totalPages = Math.min(firstPage.meta?.totalPages ?? 1, MAX_JOBS_PAGES);
+
+      for (let p = 2; p <= totalPages; p++) {
+        const nextRes = await fetchRecruiterJobs({
+          page: p,
+          pageSize: JOBS_FETCH_PAGE_SIZE,
+        });
+        allJobs = allJobs.concat(nextRes.data);
+      }
+
+      setRecruiterJobs(allJobs);
+
+      if (initialJobId) {
+        const ownedJob = allJobs.find((j) => j.id === initialJobId);
+        if (ownedJob) {
+          setJobId(ownedJob.id);
+        } else {
+          setJobId('');
+          setMessage({
+            type: 'error',
+            text: 'Tin tuyển dụng được chọn không tồn tại hoặc không thuộc quyền quản lý của bạn.',
+          });
+        }
+      }
+    } catch (err: unknown) {
+      setJobsError(resolveErrorText(err));
+      setRecruiterJobs([]);
+    } finally {
+      setJobsLoading(false);
+    }
+  }, [initialJobId]);
+
+  useEffect(() => {
+    void Promise.resolve().then(loadRecruiterJobs);
+  }, [loadRecruiterJobs]);
+
+  // Debounce từ khóa tìm kiếm ứng viên (L9)
+  useEffect(() => {
+    const trimmed = keyword.trim();
+    if (trimmed === appliedKeyword) {
+      return;
+    }
+
+    const timerId = window.setTimeout(() => {
+      setPage(1);
+      setAppliedKeyword(trimmed);
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [keyword, appliedKeyword]);
+
   const loadApplicants = useCallback(async () => {
-    if (!jobId.trim()) return;
+    if (!jobId) {
+      setApplicants([]);
+      setMeta({ page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 0 });
+      return;
+    }
 
     try {
       setLoading(true);
-      setMessage(null);
-      const res = await applicationApi.getJobApplications(jobId.trim(), {
+      const res = await applicationApi.getJobApplications(jobId, {
+        page,
+        pageSize: PAGE_SIZE,
         status: statusFilter || undefined,
-        keyword: keyword || undefined,
+        keyword: appliedKeyword || undefined,
       });
+
+      if (res.meta.totalPages > 0 && page > res.meta.totalPages) {
+        setPage(res.meta.totalPages);
+        return;
+      }
+
       setApplicants(res.data);
+      setMeta(res.meta);
     } catch (err: unknown) {
       setMessage({
         type: 'error',
         text: `Không thể tải danh sách ứng viên: ${resolveErrorText(err)}`,
       });
       setApplicants([]);
+      setMeta({ page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 0 });
     } finally {
       setLoading(false);
     }
-  }, [jobId, statusFilter, keyword]);
+  }, [jobId, page, statusFilter, appliedKeyword]);
 
   useEffect(() => {
-    if (jobId.trim()) {
+    if (jobId) {
       void Promise.resolve().then(loadApplicants);
     }
   }, [jobId, loadApplicants]);
+
+  const handleSelectJob = (nextJobId: string) => {
+    setMessage(null);
+    setPage(1);
+    setJobId(nextJobId);
+    if (!nextJobId) {
+      setApplicants([]);
+      setMeta({ page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 0 });
+    }
+    onSyncJobIdToUrl?.(nextJobId);
+  };
+
+  const handleManualSearch = () => {
+    const trimmed = keyword.trim();
+    if (trimmed !== appliedKeyword) {
+      setPage(1);
+      setAppliedKeyword(trimmed);
+    } else if (page !== 1) {
+      setPage(1);
+    } else if (jobId) {
+      setMessage(null);
+      void loadApplicants();
+    }
+  };
 
   const handleViewDetail = async (app: ApplicationItem) => {
     setSelectedApp(app);
@@ -160,6 +292,7 @@ export const JobApplicantsPage: React.FC = () => {
 
       {message && (
         <div
+          role={message.type === 'error' ? 'alert' : 'status'}
           style={{
             padding: '12px 16px',
             borderRadius: '8px',
@@ -174,7 +307,44 @@ export const JobApplicantsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Bar nhập Job ID và Tìm kiếm */}
+      {jobsError && (
+        <div
+          role="alert"
+          style={{
+            padding: '12px 16px',
+            borderRadius: '8px',
+            marginBottom: '20px',
+            fontSize: '14px',
+            backgroundColor: '#fef2f2',
+            color: '#991b1b',
+            border: '1px solid #fecaca',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+          }}
+        >
+          <span>Không thể tải danh sách tin tuyển dụng: {jobsError}</span>
+          <button
+            type="button"
+            onClick={() => void loadRecruiterJobs()}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '6px',
+              border: '1px solid #fca5a5',
+              backgroundColor: '#ffffff',
+              color: '#991b1b',
+              cursor: 'pointer',
+              fontSize: '13px',
+              fontWeight: 500,
+            }}
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+
+      {/* Thanh chọn Tin tuyển dụng và Bộ lọc ứng viên */}
       <div
         style={{
           backgroundColor: '#ffffff',
@@ -185,9 +355,10 @@ export const JobApplicantsPage: React.FC = () => {
           boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
         }}
       >
-        <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr auto auto', gap: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr auto auto', gap: '12px' }}>
           <div>
             <label
+              htmlFor="recruiter-job-select"
               style={{
                 display: 'block',
                 fontSize: '13px',
@@ -196,26 +367,43 @@ export const JobApplicantsPage: React.FC = () => {
                 marginBottom: '4px',
               }}
             >
-              Mã tin tuyển dụng (Job ID) *
+              Tin tuyển dụng *
             </label>
-            <input
-              type="text"
-              placeholder="Nhập Job ID UUID"
+            <select
+              id="recruiter-job-select"
+              aria-label="Chọn tin tuyển dụng"
+              disabled={jobsLoading || recruiterJobs.length === 0}
               value={jobId}
-              onChange={(e) => setJobId(e.target.value)}
+              onChange={(e) => handleSelectJob(e.target.value)}
               style={{
                 width: '100%',
                 padding: '8px 12px',
                 borderRadius: '6px',
                 border: '1px solid #d1d5db',
                 fontSize: '14px',
+                backgroundColor: '#ffffff',
+                height: '38px',
                 boxSizing: 'border-box',
               }}
-            />
+            >
+              <option value="">
+                {jobsLoading
+                  ? 'Đang tải danh sách tin...'
+                  : recruiterJobs.length === 0
+                    ? 'Chưa có tin tuyển dụng nào'
+                    : '-- Chọn tin tuyển dụng --'}
+              </option>
+              {recruiterJobs.map((job) => (
+                <option key={job.id} value={job.id}>
+                  {job.title} ({JOB_STATUS_LABELS[job.status] ?? job.status})
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
             <label
+              htmlFor="applicant-keyword-input"
               style={{
                 display: 'block',
                 fontSize: '13px',
@@ -227,17 +415,26 @@ export const JobApplicantsPage: React.FC = () => {
               Tìm kiếm ứng viên
             </label>
             <input
+              id="applicant-keyword-input"
               type="text"
+              maxLength={100}
+              disabled={!jobId}
               placeholder="Tên hoặc email ứng viên..."
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void loadApplicants()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleManualSearch();
+                }
+              }}
               style={{
                 width: '100%',
                 padding: '8px 12px',
                 borderRadius: '6px',
                 border: '1px solid #d1d5db',
                 fontSize: '14px',
+                height: '38px',
                 boxSizing: 'border-box',
               }}
             />
@@ -245,6 +442,7 @@ export const JobApplicantsPage: React.FC = () => {
 
           <div>
             <label
+              htmlFor="applicant-status-filter"
               style={{
                 display: 'block',
                 fontSize: '13px',
@@ -256,8 +454,14 @@ export const JobApplicantsPage: React.FC = () => {
               Trạng thái
             </label>
             <select
+              id="applicant-status-filter"
+              aria-label="Lọc trạng thái ứng viên"
+              disabled={!jobId}
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as ApplicationStatus | '')}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as ApplicationStatus | '');
+                setPage(1);
+              }}
               style={{
                 padding: '8px 12px',
                 borderRadius: '6px',
@@ -274,13 +478,15 @@ export const JobApplicantsPage: React.FC = () => {
               <option value="OFFERED">Đã gửi Offer</option>
               <option value="ACCEPTED">Trúng tuyển</option>
               <option value="REJECTED">Từ chối</option>
+              <option value="WITHDRAWN">Đã rút đơn</option>
             </select>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
             <button
               type="button"
-              onClick={() => void loadApplicants()}
+              disabled={!jobId || loading}
+              onClick={handleManualSearch}
               style={{
                 backgroundColor: '#2563eb',
                 color: '#ffffff',
@@ -290,7 +496,8 @@ export const JobApplicantsPage: React.FC = () => {
                 fontSize: '14px',
                 fontWeight: '500',
                 height: '38px',
-                cursor: 'pointer',
+                cursor: !jobId || loading ? 'not-allowed' : 'pointer',
+                opacity: !jobId || loading ? 0.65 : 1,
               }}
             >
               Tải danh sách
@@ -309,7 +516,36 @@ export const JobApplicantsPage: React.FC = () => {
           boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
         }}
       >
-        {loading ? (
+        {jobsLoading ? (
+          <div style={{ textAlign: 'center', padding: '48px', color: '#6b7280' }}>
+            Đang tải danh sách tin tuyển dụng...
+          </div>
+        ) : recruiterJobs.length === 0 && !jobsError ? (
+          <div style={{ textAlign: 'center', padding: '48px', color: '#6b7280' }}>
+            <p style={{ margin: '0 0 12px 0' }}>
+              Doanh nghiệp của bạn chưa đăng tin tuyển dụng nào.
+            </p>
+            {inRouter ? (
+              <Link
+                to="/recruiter/jobs"
+                style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}
+              >
+                Đi tới trang Quản lý tin tuyển dụng →
+              </Link>
+            ) : (
+              <a
+                href="/recruiter/jobs"
+                style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}
+              >
+                Đi tới trang Quản lý tin tuyển dụng →
+              </a>
+            )}
+          </div>
+        ) : !jobId ? (
+          <div style={{ textAlign: 'center', padding: '48px', color: '#6b7280' }}>
+            Vui lòng chọn một tin tuyển dụng ở trên để xem danh sách ứng viên.
+          </div>
+        ) : loading ? (
           <div style={{ textAlign: 'center', padding: '48px', color: '#6b7280' }}>
             Đang tải dữ liệu ứng viên...
           </div>
@@ -429,6 +665,12 @@ export const JobApplicantsPage: React.FC = () => {
           </table>
         )}
       </div>
+
+      {!loading && jobId && meta.totalPages > 1 && (
+        <div style={{ marginTop: '20px' }}>
+          <Pagination meta={meta} onPageChange={(nextPage) => setPage(nextPage)} />
+        </div>
+      )}
 
       {/* Modal Chi tiết hồ sơ ứng viên (UC17) */}
       {selectedApp && (
@@ -721,7 +963,7 @@ export const JobApplicantsPage: React.FC = () => {
           onClose={() => setStatusModalApp(null)}
           title="Cập nhật trạng thái ứng viên (UC18)"
         >
-          <form onSubmit={handleStatusSubmit}>
+          <form onSubmit={(e) => void handleStatusSubmit(e)}>
             <div style={{ marginBottom: '16px' }}>
               <div style={{ fontSize: '14px', color: '#4b5563', marginBottom: '4px' }}>
                 Ứng viên: <strong>{statusModalApp.candidate?.fullName}</strong>
@@ -733,6 +975,7 @@ export const JobApplicantsPage: React.FC = () => {
 
             <div style={{ marginBottom: '16px' }}>
               <label
+                htmlFor="recruiter-target-status-select"
                 style={{
                   display: 'block',
                   fontSize: '14px',
@@ -744,6 +987,7 @@ export const JobApplicantsPage: React.FC = () => {
                 Chuyển sang trạng thái tiếp theo *
               </label>
               <select
+                id="recruiter-target-status-select"
                 required
                 value={targetStatus}
                 onChange={(e) => setTargetStatus(e.target.value as ApplicationStatus)}
@@ -767,6 +1011,7 @@ export const JobApplicantsPage: React.FC = () => {
 
             <div style={{ marginBottom: '20px' }}>
               <label
+                htmlFor="recruiter-status-note"
                 style={{
                   display: 'block',
                   fontSize: '14px',
@@ -778,7 +1023,9 @@ export const JobApplicantsPage: React.FC = () => {
                 Ghi chú / Lý do thay đổi (được lưu vào lịch sử)
               </label>
               <textarea
+                id="recruiter-status-note"
                 rows={3}
+                maxLength={500}
                 placeholder="VD: Đã hoàn thành phỏng vấn kỹ thuật vòng 1, hẹn lịch vòng 2..."
                 value={statusNote}
                 onChange={(e) => setStatusNote(e.target.value)}
@@ -829,4 +1076,43 @@ export const JobApplicantsPage: React.FC = () => {
       )}
     </div>
   );
+};
+
+const JobApplicantsWithRouter: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialJobId = searchParams.get('jobId') || '';
+
+  const handleSyncJobIdToUrl = useCallback(
+    (nextJobId: string) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (nextJobId) {
+            next.set('jobId', nextJobId);
+          } else {
+            next.delete('jobId');
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  return (
+    <JobApplicantsContent
+      initialJobId={initialJobId}
+      onSyncJobIdToUrl={handleSyncJobIdToUrl}
+    />
+  );
+};
+
+export const JobApplicantsPage: React.FC = () => {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <JobApplicantsWithRouter />;
+  }
+  const fallbackJobId = new URLSearchParams(window.location.search).get('jobId') || '';
+  return <JobApplicantsContent initialJobId={fallbackJobId} />;
 };

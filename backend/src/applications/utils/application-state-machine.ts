@@ -1,67 +1,110 @@
 import { ApplicationStatus } from '@prisma/client';
 
+export type TransitionActor = 'CANDIDATE' | 'RECRUITER';
+
 /**
- * Bảng ánh xạ các bước chuyển trạng thái ứng tuyển hợp lệ trong hệ thống.
- * Đảm bảo quy trình tuyển dụng diễn ra theo thứ tự logic, không cho phép nhảy cóc bất hợp lệ.
+ * Bảng chuyển trạng thái dành riêng cho Nhà tuyển dụng (UC18 - FR-27).
+ * Nhà tuyển dụng không được phép đặt trạng thái WITHDRAWN thay ứng viên.
  */
-export const VALID_APPLICATION_TRANSITIONS: Record<
+export const RECRUITER_APPLICATION_TRANSITIONS: Record<
   ApplicationStatus,
   readonly ApplicationStatus[]
 > = {
-  // Trạng thái mới nộp: Recruiter có thể bắt đầu xem xét, loại sớm hoặc ứng viên tự rút
-  APPLIED: [ApplicationStatus.REVIEWING, ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN],
-
-  // Đang xem xét hồ sơ: Có thể mời phỏng vấn, loại hoặc ứng viên tự rút
-  REVIEWING: [
-    ApplicationStatus.INTERVIEW_SCHEDULED,
-    ApplicationStatus.REJECTED,
-    ApplicationStatus.WITHDRAWN,
-  ],
-
-  // Đã lên lịch phỏng vấn: Có thể chuyển sang gửi offer, xem xét lại (vòng 2) hoặc loại
+  APPLIED: [ApplicationStatus.REVIEWING, ApplicationStatus.REJECTED],
+  REVIEWING: [ApplicationStatus.INTERVIEW_SCHEDULED, ApplicationStatus.REJECTED],
   INTERVIEW_SCHEDULED: [
     ApplicationStatus.OFFERED,
     ApplicationStatus.REVIEWING,
     ApplicationStatus.REJECTED,
-    ApplicationStatus.WITHDRAWN,
   ],
-
-  // Đã gửi Offer: Ứng viên chấp nhận hoặc từ chối
-  OFFERED: [ApplicationStatus.ACCEPTED, ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN],
-
-  // Các trạng thái kết thúc (Terminal States) - Không thể chuyển tiếp:
+  OFFERED: [ApplicationStatus.ACCEPTED, ApplicationStatus.REJECTED],
   ACCEPTED: [],
   REJECTED: [],
   WITHDRAWN: [],
 };
 
 /**
- * Kiểm tra xem việc chuyển từ trạng thái `from` sang `to` có hợp lệ hay không.
- *
- * @param from Trạng thái hiện tại
- * @param to Trạng thái đích muốn chuyển sang
- * @returns boolean (true nếu hợp lệ, false nếu không được phép)
+ * Bảng chuyển trạng thái dành riêng cho Ứng viên (UC11 - FR-13).
+ * Ứng viên chỉ được rút đơn của chính mình khi đơn chưa ở trạng thái kết thúc.
  */
-export function canTransition(from: ApplicationStatus, to: ApplicationStatus): boolean {
+export const CANDIDATE_APPLICATION_TRANSITIONS: Record<
+  ApplicationStatus,
+  readonly ApplicationStatus[]
+> = {
+  APPLIED: [ApplicationStatus.WITHDRAWN],
+  REVIEWING: [ApplicationStatus.WITHDRAWN],
+  INTERVIEW_SCHEDULED: [ApplicationStatus.WITHDRAWN],
+  OFFERED: [ApplicationStatus.WITHDRAWN],
+  ACCEPTED: [],
+  REJECTED: [],
+  WITHDRAWN: [],
+};
+
+/**
+ * Bảng tổng hợp các bước chuyển trạng thái hợp lệ trong toàn hệ thống.
+ */
+export const VALID_APPLICATION_TRANSITIONS: Record<
+  ApplicationStatus,
+  readonly ApplicationStatus[]
+> = {
+  APPLIED: [ApplicationStatus.REVIEWING, ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN],
+  REVIEWING: [
+    ApplicationStatus.INTERVIEW_SCHEDULED,
+    ApplicationStatus.REJECTED,
+    ApplicationStatus.WITHDRAWN,
+  ],
+  INTERVIEW_SCHEDULED: [
+    ApplicationStatus.OFFERED,
+    ApplicationStatus.REVIEWING,
+    ApplicationStatus.REJECTED,
+    ApplicationStatus.WITHDRAWN,
+  ],
+  OFFERED: [ApplicationStatus.ACCEPTED, ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN],
+  ACCEPTED: [],
+  REJECTED: [],
+  WITHDRAWN: [],
+};
+
+function getTransitionTable(
+  actor?: TransitionActor,
+): Record<ApplicationStatus, readonly ApplicationStatus[]> {
+  if (actor === 'RECRUITER') {
+    return RECRUITER_APPLICATION_TRANSITIONS;
+  }
+  if (actor === 'CANDIDATE') {
+    return CANDIDATE_APPLICATION_TRANSITIONS;
+  }
+  return VALID_APPLICATION_TRANSITIONS;
+}
+
+/**
+ * Kiểm tra xem việc chuyển từ trạng thái `from` sang `to` có hợp lệ với `actor` hay không.
+ */
+export function canTransition(
+  from: ApplicationStatus,
+  to: ApplicationStatus,
+  actor?: TransitionActor,
+): boolean {
   if (from === to) {
-    return false; // Không chuyển sang chính trạng thái hiện tại
+    return false;
   }
 
-  const allowedTransitions = VALID_APPLICATION_TRANSITIONS[from];
+  const allowedTransitions = getTransitionTable(actor)[from];
   if (!allowedTransitions || allowedTransitions.length === 0) {
-    return false; // Trạng thái kết thúc
+    return false;
   }
 
   return allowedTransitions.includes(to);
 }
 
 /**
- * Lấy danh sách các trạng thái tiếp theo hợp lệ từ trạng thái hiện tại.
+ * Lấy danh sách các trạng thái tiếp theo hợp lệ từ trạng thái hiện tại theo `actor`.
  */
 export function getAllowedTransitions(
   currentStatus: ApplicationStatus,
+  actor?: TransitionActor,
 ): readonly ApplicationStatus[] {
-  return VALID_APPLICATION_TRANSITIONS[currentStatus] ?? [];
+  return getTransitionTable(actor)[currentStatus] ?? [];
 }
 
 /**

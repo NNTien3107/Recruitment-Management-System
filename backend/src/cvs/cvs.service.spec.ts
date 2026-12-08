@@ -1,9 +1,16 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Readable } from 'stream';
 import { StorageService } from '../common/storage';
 import { PrismaService } from '../prisma/prisma.service';
-import { CvsService } from './cvs.service';
+import { CvsService, cvSelect } from './cvs.service';
+import { UpdateCvDto } from './dto/update-cv.dto';
+import { UploadCvDto } from './dto/upload-cv.dto';
 
 type UploadFile = Parameters<CvsService['upload']>[1];
 
@@ -13,6 +20,7 @@ type TransactionCallback = (transaction: MockPrisma) => Promise<unknown>;
 
 type MockPrisma = {
   $transaction: jest.MockedFunction<(callback: TransactionCallback) => Promise<unknown>>;
+  $queryRaw: AsyncMock;
   cv: {
     create: AsyncMock;
     findUnique: AsyncMock;
@@ -83,6 +91,7 @@ describe('CvsService', () => {
 
   const mockPrisma: MockPrisma = {
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
     cv: {
       create: jest.fn(),
       findUnique: jest.fn(),
@@ -128,6 +137,7 @@ describe('CvsService', () => {
 
     mockPrisma.application.count.mockResolvedValue(0);
     mockPrisma.cv.findFirst.mockResolvedValue(null);
+    mockPrisma.$queryRaw.mockResolvedValue([{ id: 'cand-1' }]);
     mockStorageService.delete.mockResolvedValue(undefined);
 
     mockPrisma.$transaction.mockImplementation((callback) => callback(mockPrisma));
@@ -197,13 +207,12 @@ describe('CvsService', () => {
         size: validDocxBuffer.length,
       });
 
-      mockPrisma.cv.count.mockResolvedValue(1);
+      mockPrisma.cv.findFirst.mockResolvedValue({ id: 'existing-default-cv' });
       mockPrisma.cv.create.mockResolvedValue({
         id: 'cv-docx',
         candidateId: 'cand-1',
         name: 'my-resume.docx',
         originalName: 'my-resume.docx',
-        fileKey: 'cvs/uuid-docx.docx',
         isDefault: false,
       });
 
@@ -307,6 +316,148 @@ describe('CvsService', () => {
       );
 
       expect(mockStorageService.upload).not.toHaveBeenCalled();
+    });
+
+    it('không lộ fileKey trong cvSelect trả về cho client (L2)', () => {
+      expect('fileKey' in cvSelect).toBe(false);
+    });
+
+    it('upload CV với isDefault: false không xóa CV mặc định hiện có của ứng viên (L5)', async () => {
+      const validPdfBuffer = Buffer.from('%PDF-1.4 second cv');
+      const mockFile = createMockFile(validPdfBuffer, 'Second_CV.pdf');
+
+      mockStorageService.upload.mockResolvedValue({
+        key: 'cvs/uuid-second.pdf',
+        filename: 'uuid-second.pdf',
+        path: '/uploads/cvs/uuid-second.pdf',
+        size: validPdfBuffer.length,
+      });
+
+      mockPrisma.cv.findFirst.mockResolvedValue({ id: 'cv-existing-default' });
+      mockPrisma.cv.create.mockImplementation((args: unknown) => {
+        const { data } = args as { data: Record<string, unknown> };
+        const { fileKey: _hidden, ...publicFields } = data;
+        void _hidden;
+        return Promise.resolve({ id: 'cv-2', ...publicFields });
+      });
+
+      const result = await service.upload('cand-1', mockFile, {
+        name: '  CV Phụ 2026  ',
+        isDefault: false,
+      });
+
+      expect(mockPrisma.cv.updateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.cv.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          name: 'CV Phụ 2026',
+          isDefault: false,
+        }) as Record<string, unknown>,
+        select: cvSelect,
+      });
+      expect(result).not.toHaveProperty('fileKey');
+      expect(result.isDefault).toBe(false);
+      expect(result.name).toBe('CV Phụ 2026');
+    });
+
+    it('xử lý an toàn upload đồng thời lần đầu bằng khóa transaction, chỉ tạo đúng 1 CV mặc định (L5)', async () => {
+      const pdfBuffer = Buffer.from('%PDF-1.4 concurrent cv');
+      const file1 = createMockFile(pdfBuffer, 'CV_1.pdf');
+      const file2 = createMockFile(pdfBuffer, 'CV_2.pdf');
+
+      mockStorageService.upload
+        .mockResolvedValueOnce({
+          key: 'cvs/c1.pdf',
+          filename: 'c1.pdf',
+          path: '/uploads/cvs/c1.pdf',
+          size: pdfBuffer.length,
+        })
+        .mockResolvedValueOnce({
+          key: 'cvs/c2.pdf',
+          filename: 'c2.pdf',
+          path: '/uploads/cvs/c2.pdf',
+          size: pdfBuffer.length,
+        });
+
+      const storedCvs: Array<{ id: string; isDefault: boolean; name: string }> = [];
+      let txChain = Promise.resolve();
+
+      // Mô phỏng hành vi tuần tự hóa trong transaction nhờ FOR UPDATE trên dòng User
+      mockPrisma.$transaction.mockImplementation((callback) => {
+        const run = txChain.then(async () => {
+          const txMock: MockPrisma = {
+            ...mockPrisma,
+            cv: {
+              ...mockPrisma.cv,
+              findFirst: jest.fn(() => {
+                const found = storedCvs.find((c) => c.isDefault);
+                return Promise.resolve(found ? { id: found.id } : null);
+              }),
+              updateMany: jest.fn(() => {
+                for (const c of storedCvs) c.isDefault = false;
+                return Promise.resolve({ count: storedCvs.length });
+              }),
+              create: jest.fn((args: unknown) => {
+                const { data } = args as { data: { name: string; isDefault: boolean } };
+                const created = {
+                  id: `cv-${storedCvs.length + 1}`,
+                  name: data.name,
+                  isDefault: data.isDefault,
+                };
+                storedCvs.push(created);
+                return Promise.resolve(created);
+              }),
+            },
+          };
+          return callback(txMock);
+        });
+        txChain = run.then(
+          () => undefined,
+          () => undefined,
+        );
+        return run;
+      });
+
+      const [res1, res2] = await Promise.all([
+        service.upload('cand-1', file1, { isDefault: false }),
+        service.upload('cand-1', file2, { isDefault: false }),
+      ]);
+
+      expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(2);
+      const defaultCvs = [res1, res2].filter((r) => r.isDefault);
+      expect(defaultCvs).toHaveLength(1);
+    });
+
+    it('từ chối tên CV rỗng hoặc chỉ chứa khoảng trắng khi upload và update (L5)', async () => {
+      const validPdfBuffer = Buffer.from('%PDF-1.4 valid');
+      const mockFile = createMockFile(validPdfBuffer, 'valid.pdf');
+
+      await expect(service.upload('cand-1', mockFile, { name: '   ' })).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(mockStorageService.upload).not.toHaveBeenCalled();
+
+      await expect(service.update('cv-1', 'cand-1', { name: '  \t  ' })).rejects.toThrow(
+        BadRequestException,
+      );
+
+      const pipe = new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      });
+      await expect(
+        pipe.transform({ name: '   ' }, { type: 'body', metatype: UploadCvDto }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        pipe.transform({ name: '   ' }, { type: 'body', metatype: UpdateCvDto }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      const transformed = (await pipe.transform(
+        { name: '  CV Đã Trim  ', isDefault: 'false' },
+        { type: 'body', metatype: UploadCvDto },
+      )) as UploadCvDto;
+      expect(transformed.name).toBe('CV Đã Trim');
+      expect(transformed.isDefault).toBe(false);
     });
   });
 
@@ -494,6 +645,19 @@ describe('CvsService', () => {
         data: { isDefault: true },
         select: expect.any(Object) as Record<string, boolean>,
       });
+    });
+
+    it('từ chối bỏ cờ mặc định trực tiếp (isDefault: false) trên CV đang mặc định (L5)', async () => {
+      mockPrisma.cv.findUnique.mockResolvedValue({
+        id: 'cv-default',
+        candidateId: 'cand-1',
+        isDefault: true,
+      });
+
+      await expect(
+        service.update('cv-default', 'cand-1', { isDefault: false }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockPrisma.cv.update).not.toHaveBeenCalled();
     });
   });
 });
