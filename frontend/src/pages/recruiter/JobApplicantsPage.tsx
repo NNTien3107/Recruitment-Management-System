@@ -7,8 +7,9 @@ import type { EducationItem, ExperienceItem } from '../../api/candidateApi';
 import { fetchRecruiterJobs } from '../../api/jobs.api';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { Pagination } from '../../components/Pagination';
 import { getErrorMessage } from '../../lib/errors';
-import type { JobItem } from '../../types/models';
+import type { JobItem, PaginationMeta } from '../../types/models';
 
 function resolveErrorText(err: unknown): string {
   if (axios.isAxiosError(err)) {
@@ -52,6 +53,13 @@ export const JobApplicantsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | ''>('');
   const [keyword, setKeyword] = useState('');
   const [appliedKeyword, setAppliedKeyword] = useState('');
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState<PaginationMeta>({
+    page: 1,
+    pageSize: 20,
+    total: 0,
+    totalPages: 0,
+  });
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Detail Modal state (UC17)
@@ -95,6 +103,7 @@ export const JobApplicantsPage: React.FC = () => {
 
   const handleSelectJob = (nextJobId: string) => {
     setJobId(nextJobId);
+    setPage(1);
     if (nextJobId) {
       setSearchParams({ jobId: nextJobId }, { replace: true });
     } else {
@@ -105,6 +114,7 @@ export const JobApplicantsPage: React.FC = () => {
   const loadApplicants = useCallback(async () => {
     if (!jobId.trim()) {
       setApplicants([]);
+      setMeta({ page: 1, pageSize: 20, total: 0, totalPages: 0 });
       return;
     }
 
@@ -112,10 +122,15 @@ export const JobApplicantsPage: React.FC = () => {
       setLoading(true);
       setMessage(null);
       const res = await applicationApi.getJobApplications(jobId.trim(), {
+        page,
+        pageSize: 20,
         status: statusFilter || undefined,
         keyword: appliedKeyword.trim() || undefined,
       });
       setApplicants(res.data);
+      if (res.meta) {
+        setMeta(res.meta);
+      }
     } catch (err: unknown) {
       setMessage({
         type: 'error',
@@ -125,7 +140,7 @@ export const JobApplicantsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [jobId, statusFilter, appliedKeyword]);
+  }, [jobId, page, statusFilter, appliedKeyword]);
 
   useEffect(() => {
     if (jobId.trim()) {
@@ -496,6 +511,8 @@ export const JobApplicantsPage: React.FC = () => {
           </table>
         )}
       </div>
+
+      {!loading && <Pagination meta={meta} onPageChange={setPage} />}
 
       {/* Modal Chi tiết hồ sơ ứng viên (UC17) */}
       {selectedApp && (

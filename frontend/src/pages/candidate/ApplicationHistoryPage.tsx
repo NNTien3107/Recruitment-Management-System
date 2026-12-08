@@ -1,16 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 
 import { applicationApi } from '../../api/applicationApi';
-import type {
-  ApplicationItem,
-  ApplicationStatus,
-} from '../../api/applicationApi';
+import type { ApplicationItem, ApplicationStatus } from '../../api/applicationApi';
 
 import { cvApi } from '../../api/cvApi';
 import type { CvItem } from '../../api/cvApi';
 
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { Pagination } from '../../components/Pagination';
+import type { PaginationMeta } from '../../types/models';
 
 export const ApplicationHistoryPage: React.FC = () => {
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
@@ -32,9 +31,15 @@ export const ApplicationHistoryPage: React.FC = () => {
   const [withdrawReason, setWithdrawReason] = useState('');
   const [withdrawing, setWithdrawing] = useState(false);
 
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
-    null,
-  );
+  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState<PaginationMeta>({
+    page: 1,
+    pageSize: 20,
+    total: 0,
+    totalPages: 0,
+  });
 
   /**
    * Kiểm tra xem đơn ứng tuyển có đủ điều kiện rút hay không (FR-13).
@@ -48,17 +53,22 @@ export const ApplicationHistoryPage: React.FC = () => {
     try {
       setLoading(true);
       const res = await applicationApi.getMyApplications({
+        page,
+        pageSize: 20,
         status: statusFilter || undefined,
         keyword: keyword || undefined,
       });
       setApplications(res.data);
+      if (res.meta) {
+        setMeta(res.meta);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setMessage({ type: 'error', text: `Lỗi tải lịch sử ứng tuyển: ${msg}` });
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, keyword]);
+  }, [page, statusFilter, keyword]);
 
   useEffect(() => {
     void Promise.resolve().then(loadApplications);
@@ -154,9 +164,18 @@ export const ApplicationHistoryPage: React.FC = () => {
 
   return (
     <div style={{ maxWidth: '1050px', margin: '32px auto', padding: '0 20px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: '24px',
+        }}
+      >
         <div>
-          <h1 style={{ fontSize: '26px', fontWeight: '700', color: '#111827', margin: '0 0 6px 0' }}>
+          <h1
+            style={{ fontSize: '26px', fontWeight: '700', color: '#111827', margin: '0 0 6px 0' }}
+          >
             Lịch sử ứng tuyển & Quản lý đơn
           </h1>
           <p style={{ color: '#6b7280', fontSize: '14px', margin: 0 }}>
@@ -281,8 +300,21 @@ export const ApplicationHistoryPage: React.FC = () => {
             Chưa có đơn ứng tuyển nào phù hợp.
           </div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '14px' }}>
-            <thead style={{ backgroundColor: '#f9fafb', borderBottom: '1px solid #e5e7eb', color: '#4b5563' }}>
+          <table
+            style={{
+              width: '100%',
+              borderCollapse: 'collapse',
+              textAlign: 'left',
+              fontSize: '14px',
+            }}
+          >
+            <thead
+              style={{
+                backgroundColor: '#f9fafb',
+                borderBottom: '1px solid #e5e7eb',
+                color: '#4b5563',
+              }}
+            >
               <tr>
                 <th style={{ padding: '14px 20px' }}>Vị trí ứng tuyển</th>
                 <th style={{ padding: '14px 20px' }}>CV sử dụng</th>
@@ -363,6 +395,8 @@ export const ApplicationHistoryPage: React.FC = () => {
         )}
       </div>
 
+      {!loading && <Pagination meta={meta} onPageChange={setPage} />}
+
       {/* Modal Xem tiến trình đơn ứng tuyển (UC10) */}
       {selectedApp && (
         <Modal
@@ -378,9 +412,18 @@ export const ApplicationHistoryPage: React.FC = () => {
             <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '4px' }}>
               Ngày nộp: {new Date(selectedApp.createdAt).toLocaleString()}
             </div>
-            <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div
+              style={{
+                marginTop: '12px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '14px', color: '#374151', fontWeight: '500' }}>Trạng thái hiện tại:</span>
+                <span style={{ fontSize: '14px', color: '#374151', fontWeight: '500' }}>
+                  Trạng thái hiện tại:
+                </span>
                 <StatusBadge status={selectedApp.status} />
               </div>
 
@@ -416,10 +459,24 @@ export const ApplicationHistoryPage: React.FC = () => {
                 marginBottom: '20px',
               }}
             >
-              <div style={{ fontSize: '12px', fontWeight: '600', color: '#6b7280', textTransform: 'uppercase' }}>
+              <div
+                style={{
+                  fontSize: '12px',
+                  fontWeight: '600',
+                  color: '#6b7280',
+                  textTransform: 'uppercase',
+                }}
+              >
                 Thư giới thiệu / Lời nhắn
               </div>
-              <p style={{ margin: '6px 0 0 0', fontSize: '14px', color: '#374151', whiteSpace: 'pre-wrap' }}>
+              <p
+                style={{
+                  margin: '6px 0 0 0',
+                  fontSize: '14px',
+                  color: '#374151',
+                  whiteSpace: 'pre-wrap',
+                }}
+              >
                 {selectedApp.coverLetter}
               </p>
             </div>
@@ -427,11 +484,20 @@ export const ApplicationHistoryPage: React.FC = () => {
 
           {/* Dòng thời gian ApplicationStatusHistory */}
           <div>
-            <div style={{ fontSize: '15px', fontWeight: '600', color: '#111827', marginBottom: '16px' }}>
+            <div
+              style={{
+                fontSize: '15px',
+                fontWeight: '600',
+                color: '#111827',
+                marginBottom: '16px',
+              }}
+            >
               Dòng thời gian lịch sử trạng thái
             </div>
 
-            <div style={{ position: 'relative', paddingLeft: '24px', borderLeft: '2px solid #e5e7eb' }}>
+            <div
+              style={{ position: 'relative', paddingLeft: '24px', borderLeft: '2px solid #e5e7eb' }}
+            >
               {(!selectedApp.statusHistory || selectedApp.statusHistory.length === 0) && (
                 <div style={{ color: '#6b7280', fontSize: '13px' }}>
                   Chưa có ghi nhận thay đổi trạng thái nào.
@@ -448,7 +514,8 @@ export const ApplicationHistoryPage: React.FC = () => {
                       width: '12px',
                       height: '12px',
                       borderRadius: '50%',
-                      backgroundColor: idx === selectedApp.statusHistory!.length - 1 ? '#2563eb' : '#9ca3af',
+                      backgroundColor:
+                        idx === selectedApp.statusHistory!.length - 1 ? '#2563eb' : '#9ca3af',
                       border: '2px solid #ffffff',
                     }}
                   />
@@ -485,7 +552,14 @@ export const ApplicationHistoryPage: React.FC = () => {
         >
           <form onSubmit={handleWithdrawSubmit}>
             <div style={{ marginBottom: '16px' }}>
-              <p style={{ margin: '0 0 12px 0', fontSize: '15px', color: '#1f2937', lineHeight: '1.5' }}>
+              <p
+                style={{
+                  margin: '0 0 12px 0',
+                  fontSize: '15px',
+                  color: '#1f2937',
+                  lineHeight: '1.5',
+                }}
+              >
                 Bạn có chắc chắn muốn rút đơn ứng tuyển cho vị trí{' '}
                 <strong>{withdrawApp.job?.title || 'đã chọn'}</strong> không?
               </p>
@@ -500,7 +574,9 @@ export const ApplicationHistoryPage: React.FC = () => {
                   marginBottom: '16px',
                 }}
               >
-                ⚠️ <strong>Lưu ý:</strong> Sau khi rút đơn, trạng thái sẽ chuyển thành <strong>Đã rút đơn (WITHDRAWN)</strong> và bạn không thể tiếp tục quy trình xét duyệt của đơn ứng tuyển này.
+                ⚠️ <strong>Lưu ý:</strong> Sau khi rút đơn, trạng thái sẽ chuyển thành{' '}
+                <strong>Đã rút đơn (WITHDRAWN)</strong> và bạn không thể tiếp tục quy trình xét
+                duyệt của đơn ứng tuyển này.
               </div>
 
               <label
@@ -530,7 +606,9 @@ export const ApplicationHistoryPage: React.FC = () => {
                   boxSizing: 'border-box',
                 }}
               />
-              <div style={{ textAlign: 'right', fontSize: '12px', color: '#9ca3af', marginTop: '4px' }}>
+              <div
+                style={{ textAlign: 'right', fontSize: '12px', color: '#9ca3af', marginTop: '4px' }}
+              >
                 {withdrawReason.length}/500 ký tự
               </div>
             </div>
@@ -580,7 +658,15 @@ export const ApplicationHistoryPage: React.FC = () => {
       >
         <form onSubmit={handleApplySubmit}>
           <div style={{ marginBottom: '16px' }}>
-            <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>
+            <label
+              style={{
+                display: 'block',
+                fontSize: '14px',
+                fontWeight: '500',
+                color: '#374151',
+                marginBottom: '6px',
+              }}
+            >
               ID Tin tuyển dụng (Job ID UUID) *
             </label>
             <input
@@ -601,7 +687,15 @@ export const ApplicationHistoryPage: React.FC = () => {
           </div>
 
           <div style={{ marginBottom: '16px' }}>
-            <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>
+            <label
+              style={{
+                display: 'block',
+                fontSize: '14px',
+                fontWeight: '500',
+                color: '#374151',
+                marginBottom: '6px',
+              }}
+            >
               Chọn CV ứng tuyển *
             </label>
             <select
@@ -626,7 +720,15 @@ export const ApplicationHistoryPage: React.FC = () => {
           </div>
 
           <div style={{ marginBottom: '20px' }}>
-            <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>
+            <label
+              style={{
+                display: 'block',
+                fontSize: '14px',
+                fontWeight: '500',
+                color: '#374151',
+                marginBottom: '6px',
+              }}
+            >
               Thư giới thiệu (Cover Letter)
             </label>
             <textarea
