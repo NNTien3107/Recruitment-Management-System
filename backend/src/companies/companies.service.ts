@@ -28,7 +28,7 @@ export class CompaniesService {
       throw new NotFoundException('Không tìm thấy tài khoản người sở hữu');
     }
 
-    if (owner.role !== Role.RECRUITER && owner.role !== Role.ADMIN) {
+    if (owner.role !== Role.RECRUITER) {
       throw new ForbiddenException('Chỉ tài khoản Recruiter mới có thể tạo công ty');
     }
 
