@@ -107,7 +107,7 @@ export class CreateJobDto {
   @IsIn([JobStatus.DRAFT, JobStatus.PENDING], {
     message: 'Trạng thái khởi tạo chỉ được là DRAFT hoặc PENDING',
   })
-  status?: JobStatus = JobStatus.DRAFT;
+  status?: JobStatus;
 
   @ApiPropertyOptional({ description: 'Hạn chót nộp hồ sơ ứng tuyển' })
   @IsOptional()
