@@ -110,6 +110,7 @@ export class CompaniesService {
           where: {
             status: 'APPROVED',
             deletedAt: null,
+            OR: [{ deadline: null }, { deadline: { gte: new Date() } }],
           },
           orderBy: { createdAt: 'desc' },
           take: 10,
