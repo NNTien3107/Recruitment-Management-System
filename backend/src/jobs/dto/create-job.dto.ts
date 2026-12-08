@@ -6,6 +6,7 @@ import {
   IsArray,
   IsDate,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -103,7 +104,9 @@ export class CreateJobDto {
     default: JobStatus.DRAFT,
   })
   @IsOptional()
-  @IsEnum(JobStatus)
+  @IsIn([JobStatus.DRAFT, JobStatus.PENDING], {
+    message: 'Trạng thái khởi tạo chỉ được là DRAFT hoặc PENDING',
+  })
   status?: JobStatus = JobStatus.DRAFT;
 
   @ApiPropertyOptional({ description: 'Hạn chót nộp hồ sơ ứng tuyển' })

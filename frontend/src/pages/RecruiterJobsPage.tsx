@@ -5,6 +5,7 @@ import {
   createJob,
   deleteJob,
   fetchRecruiterJobs,
+  submitJob,
   updateJob,
   type CreateJobPayload,
 } from '../api/jobs.api';
@@ -288,12 +289,13 @@ export function RecruiterJobsPage() {
         );
       } else if (formMode === 'edit' && editingJob) {
         const wasApproved = editingJob.status === 'APPROVED';
-        const updated = await updateJob(editingJob.id, {
-          ...basePayload,
-          ...(editingJob.status === 'DRAFT' || editingJob.status === 'REJECTED'
-            ? { status: form.initialStatus }
-            : {}),
-        });
+        let updated = await updateJob(editingJob.id, basePayload);
+        if (
+          (editingJob.status === 'DRAFT' || editingJob.status === 'REJECTED') &&
+          form.initialStatus === 'PENDING'
+        ) {
+          updated = await submitJob(editingJob.id);
+        }
         if (wasApproved && updated.status === 'PENDING') {
           setSuccessMsg(
             'Đã cập nhật tin tuyển dụng! Tin đã chuyển về trạng thái Chờ duyệt để quản trị viên xét duyệt lại.',
@@ -317,7 +319,7 @@ export function RecruiterJobsPage() {
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      await updateJob(job.id, { status: 'PENDING' });
+      await submitJob(job.id);
       setSuccessMsg(`Đã gửi tin "${job.title}" sang trạng thái Chờ duyệt!`);
       setReloadKey((k) => k + 1);
     } catch (err) {

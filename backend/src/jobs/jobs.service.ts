@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateJobDto } from './dto/create-job.dto';
 import { JobSort, QueryJobsDto } from './dto/query-jobs.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
+import { canTransitionJobStatus } from './utils/job-state-machine';
 
 @Injectable()
 export class JobsService {
@@ -40,6 +41,11 @@ export class JobsService {
       throw new BadRequestException('Mức lương tối thiểu không được lớn hơn mức lương tối đa');
     }
 
+    const initialStatus = dto.status ?? JobStatus.DRAFT;
+    if (initialStatus !== JobStatus.DRAFT && initialStatus !== JobStatus.PENDING) {
+      throw new BadRequestException('Trạng thái khởi tạo chỉ được là DRAFT hoặc PENDING');
+    }
+
     return this.prisma.job.create({
       data: {
         companyId: company.id,
@@ -53,7 +59,7 @@ export class JobsService {
         salaryMax: dto.salaryMax,
         jobType: dto.jobType,
         level: dto.level,
-        status: dto.status ?? JobStatus.DRAFT,
+        status: initialStatus,
         deadline: dto.deadline,
       },
       include: {
@@ -320,7 +326,7 @@ export class JobsService {
     ];
     const isEditingImportant = importantFields.some((field) => dto[field] !== undefined);
 
-    let nextStatus = dto.status;
+    let nextStatus: JobStatus | undefined;
     let approvedAt = job.approvedAt;
 
     if (job.status === JobStatus.APPROVED && isEditingImportant) {
@@ -348,6 +354,43 @@ export class JobsService {
   }
 
   /**
+   * Gửi tin tuyển dụng chờ Admin duyệt (chỉ từ DRAFT hoặc REJECTED -> PENDING)
+   */
+  async submit(id: string, recruiterId: string) {
+    const job = await this.findOne(id);
+
+    if (job.company.ownerId !== recruiterId) {
+      throw new ForbiddenException('Bạn chỉ có quyền gửi duyệt tin tuyển dụng của công ty mình');
+    }
+
+    if (
+      (job.status !== JobStatus.DRAFT && job.status !== JobStatus.REJECTED) ||
+      !canTransitionJobStatus(job.status, JobStatus.PENDING)
+    ) {
+      throw new BadRequestException(
+        'Chỉ có thể gửi duyệt tin tuyển dụng đang ở trạng thái Bản nháp hoặc Bị từ chối',
+      );
+    }
+
+    return this.prisma.job.update({
+      where: { id },
+      data: {
+        status: JobStatus.PENDING,
+        rejectReason: null,
+      },
+      include: {
+        company: {
+          select: {
+            id: true,
+            name: true,
+            logoUrl: true,
+          },
+        },
+      },
+    });
+  }
+
+  /**
    * Đóng tin tuyển dụng (UC15, Quyền sở hữu)
    */
   async close(id: string, recruiterId: string) {
@@ -355,6 +398,10 @@ export class JobsService {
 
     if (job.company.ownerId !== recruiterId) {
       throw new ForbiddenException('Bạn chỉ có quyền đóng tin tuyển dụng của công ty mình');
+    }
+
+    if (!canTransitionJobStatus(job.status, JobStatus.CLOSED)) {
+      throw new BadRequestException('Tin tuyển dụng đã được đóng trước đó');
     }
 
     return this.prisma.job.update({

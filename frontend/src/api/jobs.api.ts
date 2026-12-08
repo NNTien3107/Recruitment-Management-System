@@ -110,6 +110,17 @@ export async function updateJob(id: string, payload: UpdateJobPayload): Promise<
 }
 
 /**
+ * Gửi tin tuyển dụng chờ Admin duyệt (DRAFT/REJECTED -> PENDING)
+ * Kết nối: PATCH /api/jobs/:id/submit
+ */
+export async function submitJob(id: string): Promise<JobItem> {
+  const res = await apiRequest<ApiResponse<JobItem>>(`/jobs/${encodeURIComponent(id)}/submit`, {
+    method: 'PATCH',
+  });
+  return res.data;
+}
+
+/**
  * Đóng tin tuyển dụng - ngừng nhận hồ sơ (UC15, FR-24)
  * Kết nối: PATCH /api/jobs/:id/close
  */
