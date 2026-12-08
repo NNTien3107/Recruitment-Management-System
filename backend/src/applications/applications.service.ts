@@ -256,7 +256,7 @@ export class ApplicationsService {
           throw error;
         });
 
-      await tx.applicationStatusHistory.create({
+      const createdHistory = await tx.applicationStatusHistory.create({
         data: {
           applicationId: id,
           fromStatus: currentStatus,
@@ -268,7 +268,10 @@ export class ApplicationsService {
 
       await this.cancelUpcomingInterviews(tx, id, candidateId, updated.job.title);
 
-      return updated;
+      return {
+        ...updated,
+        statusHistory: [...(updated.statusHistory ?? []), createdHistory],
+      };
     });
 
     return updatedApplication;
