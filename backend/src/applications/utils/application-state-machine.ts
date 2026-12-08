@@ -35,16 +35,31 @@ export const VALID_APPLICATION_TRANSITIONS: Record<
   WITHDRAWN: [],
 };
 
+export type TransitionActor = 'CANDIDATE' | 'RECRUITER';
+
 /**
  * Kiểm tra xem việc chuyển từ trạng thái `from` sang `to` có hợp lệ hay không.
  *
  * @param from Trạng thái hiện tại
  * @param to Trạng thái đích muốn chuyển sang
+ * @param actor Vai trò thực hiện chuyển trạng thái (tùy chọn)
  * @returns boolean (true nếu hợp lệ, false nếu không được phép)
  */
-export function canTransition(from: ApplicationStatus, to: ApplicationStatus): boolean {
+export function canTransition(
+  from: ApplicationStatus,
+  to: ApplicationStatus,
+  actor?: TransitionActor,
+): boolean {
   if (from === to) {
     return false; // Không chuyển sang chính trạng thái hiện tại
+  }
+
+  if (actor === 'RECRUITER' && to === ApplicationStatus.WITHDRAWN) {
+    return false; // Chỉ ứng viên mới có quyền rút đơn (WITHDRAWN)
+  }
+
+  if (actor === 'CANDIDATE' && to !== ApplicationStatus.WITHDRAWN) {
+    return false;
   }
 
   const allowedTransitions = VALID_APPLICATION_TRANSITIONS[from];

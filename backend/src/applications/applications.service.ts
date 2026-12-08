@@ -417,8 +417,12 @@ export class ApplicationsService {
     const currentStatus = application.status;
     const newStatus = dto.status;
 
-    // Kiểm tra ma trận chuyển trạng thái hợp lệ
-    const isAllowed = canTransition(currentStatus, newStatus);
+    if (newStatus === ApplicationStatus.WITHDRAWN) {
+      throw new BadRequestException('Nhà tuyển dụng không được chuyển đơn sang trạng thái rút đơn');
+    }
+
+    // Kiểm tra ma trận chuyển trạng thái hợp lệ cho Recruiter
+    const isAllowed = canTransition(currentStatus, newStatus, 'RECRUITER');
     if (!isAllowed) {
       throw new BadRequestException(
         `Chuyển đổi trạng thái không hợp lệ: không thể chuyển từ ${currentStatus} sang ${newStatus}`,

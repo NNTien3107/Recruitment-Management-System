@@ -17,12 +17,12 @@ function resolveErrorText(err: unknown): string {
   return 'Đã có lỗi xảy ra, vui lòng thử lại';
 }
 
-// Các trạng thái tiếp theo hợp lệ theo state machine
+// Các trạng thái tiếp theo hợp lệ dành cho Nhà tuyển dụng (không cho phép đặt WITHDRAWN)
 const ALLOWED_TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
-  APPLIED: ['REVIEWING', 'REJECTED', 'WITHDRAWN'],
-  REVIEWING: ['INTERVIEW_SCHEDULED', 'REJECTED', 'WITHDRAWN'],
-  INTERVIEW_SCHEDULED: ['OFFERED', 'REVIEWING', 'REJECTED', 'WITHDRAWN'],
-  OFFERED: ['ACCEPTED', 'REJECTED', 'WITHDRAWN'],
+  APPLIED: ['REVIEWING', 'REJECTED'],
+  REVIEWING: ['INTERVIEW_SCHEDULED', 'REJECTED'],
+  INTERVIEW_SCHEDULED: ['OFFERED', 'REVIEWING', 'REJECTED'],
+  OFFERED: ['ACCEPTED', 'REJECTED'],
   ACCEPTED: [],
   REJECTED: [],
   WITHDRAWN: [],
