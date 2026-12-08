@@ -76,7 +76,10 @@ function toDateInputValue(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toISOString().slice(0, 10);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 function jobToFormState(job: JobItem): JobFormState {
@@ -271,7 +274,7 @@ export function RecruiterJobsPage() {
       salaryMax: maxVal,
       jobType: form.jobType,
       level: form.level,
-      deadline: form.deadline ? new Date(form.deadline).toISOString() : undefined,
+      deadline: form.deadline ? new Date(`${form.deadline}T23:59:59.999`).toISOString() : undefined,
     };
 
     setSaving(true);
