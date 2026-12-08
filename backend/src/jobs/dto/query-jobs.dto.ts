@@ -54,6 +54,7 @@ export class QueryJobsDto extends PaginationQueryDto {
   @IsOptional()
   @IsArray({ message: 'skills phải là danh sách kỹ năng hợp lệ' })
   @IsString({ each: true, message: 'Mỗi kỹ năng phải là một chuỗi ký tự' })
+  @MaxLength(50, { each: true, message: 'Mỗi kỹ năng tối đa 50 ký tự' })
   skills?: string[];
 
   @ApiPropertyOptional({
@@ -63,6 +64,7 @@ export class QueryJobsDto extends PaginationQueryDto {
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   location?: string;
 
   @ApiPropertyOptional({

@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { ApplicationStatus } from '@prisma/client';
-import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 
 export class QueryApplicationsDto extends PaginationQueryDto {
@@ -17,7 +18,9 @@ export class QueryApplicationsDto extends PaginationQueryDto {
     description: 'Từ khóa tìm kiếm (theo tiêu đề việc làm hoặc tên/email ứng viên)',
     example: 'NodeJS',
   })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   keyword?: string;
 }
