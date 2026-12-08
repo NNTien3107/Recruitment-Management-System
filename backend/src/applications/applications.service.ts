@@ -266,6 +266,8 @@ export class ApplicationsService {
         },
       });
 
+      await this.cancelUpcomingInterviews(tx, id, candidateId, updated.job.title);
+
       return updated;
     });
 
@@ -445,6 +447,15 @@ export class ApplicationsService {
         },
       });
 
+      if (newStatus === ApplicationStatus.REJECTED) {
+        await this.cancelUpcomingInterviews(
+          tx,
+          applicationId,
+          application.candidateId,
+          app.job.title,
+        );
+      }
+
       await this.notificationService.notify(
         application.candidateId,
         NotificationType.APPLICATION_STATUS_CHANGED,
@@ -459,6 +470,52 @@ export class ApplicationsService {
     });
 
     return updatedApplication;
+  }
+
+  /**
+   * Hủy tất cả lịch phỏng vấn tương lai khi đơn kết thúc (REJECTED / WITHDRAWN)
+   * và gửi thông báo INTERVIEW_CANCELLED trong cùng transaction.
+   */
+  private async cancelUpcomingInterviews(
+    tx: Prisma.TransactionClient,
+    applicationId: string,
+    candidateId: string,
+    jobTitle: string,
+  ) {
+    const now = new Date();
+    const upcoming = await tx.interview.findMany({
+      where: {
+        applicationId,
+        cancelledAt: null,
+        scheduledAt: { gt: now },
+      },
+      select: { id: true, scheduledAt: true, location: true },
+    });
+
+    if (upcoming.length === 0) {
+      return;
+    }
+
+    await tx.interview.updateMany({
+      where: {
+        id: { in: upcoming.map((item) => item.id) },
+        cancelledAt: null,
+      },
+      data: { cancelledAt: now },
+    });
+
+    for (const interview of upcoming) {
+      await this.notificationService.notify(
+        candidateId,
+        NotificationType.INTERVIEW_CANCELLED,
+        {
+          jobTitle,
+          scheduledAt: interview.scheduledAt.toISOString(),
+          location: interview.location,
+        },
+        tx,
+      );
+    }
   }
 
   /**

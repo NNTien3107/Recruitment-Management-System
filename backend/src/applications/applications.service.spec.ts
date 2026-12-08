@@ -32,6 +32,10 @@ describe('ApplicationsService', () => {
     applicationStatusHistory: {
       create: jest.fn(),
     },
+    interview: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn(),
+    },
     $transaction: jest.fn((callbackOrArray) => {
       if (typeof callbackOrArray === 'function') {
         return callbackOrArray(mockPrisma);
