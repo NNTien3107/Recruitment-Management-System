@@ -331,7 +331,7 @@ describe('ApplicationsService', () => {
     const candidateId = 'cand-123';
     const recruiterId = 'recruiter-owner';
 
-    it('rút đơn thành công khi ở trạng thái hợp lệ (APPLIED) và ghi log lịch sử, gửi thông báo', async () => {
+    it('rút đơn thành công khi ở trạng thái hợp lệ (APPLIED) và ghi log lịch sử', async () => {
       mockPrisma.application.findUnique.mockResolvedValue({
         id: applicationId,
         candidateId,
@@ -356,7 +356,7 @@ describe('ApplicationsService', () => {
       });
 
       expect(mockPrisma.application.update).toHaveBeenCalledWith({
-        where: { id: applicationId },
+        where: { id: applicationId, status: 'APPLIED' },
         data: { status: 'WITHDRAWN' },
         include: {
           job: { select: { id: true, title: true } },
@@ -373,16 +373,6 @@ describe('ApplicationsService', () => {
           note: 'Ứng viên rút đơn: Tìm được việc khác',
         },
       });
-
-      expect(mockNotificationService.notify).toHaveBeenCalledWith(
-        recruiterId,
-        'APPLICATION_STATUS_CHANGED',
-        {
-          jobTitle: 'Frontend Engineer',
-          previousStatus: 'APPLIED',
-          status: 'WITHDRAWN',
-        },
-      );
 
       expect(result.status).toBe('WITHDRAWN');
     });

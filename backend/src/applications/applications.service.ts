@@ -269,22 +269,6 @@ export class ApplicationsService {
       return updated;
     });
 
-    try {
-      if (application.job?.company?.ownerId) {
-        await this.notificationService.notify(
-          application.job.company.ownerId,
-          NotificationType.APPLICATION_STATUS_CHANGED,
-          {
-            jobTitle: application.job.title,
-            previousStatus: currentStatus,
-            status: ApplicationStatus.WITHDRAWN,
-          },
-        );
-      }
-    } catch {
-      // Bỏ qua lỗi gửi thông báo để không ảnh hưởng transaction rút đơn
-    }
-
     return updatedApplication;
   }
 
