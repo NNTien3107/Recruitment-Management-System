@@ -4,12 +4,12 @@ import {
   fetchMyCompany,
   updateCompany,
   type CreateCompanyPayload,
+  type UpdateCompanyPayload,
 } from '../api/companies.api';
 import { AppLink } from '../components/Router';
 import { useAuth } from '../features/auth/auth-context';
 import type { CompanyDetail } from '../types/models';
 import { formatDate } from '../utils/formatters';
-import { getStoredRecruiterId } from '../utils/recruiter-context';
 
 const COMPANY_SIZE_OPTIONS = [
   '1-50 nhân viên',
@@ -63,7 +63,7 @@ function companyToFormState(company: CompanyDetail): CompanyFormState {
 
 export function RecruiterCompanyPage() {
   const { user } = useAuth();
-  const ownerId = user?.id ?? getStoredRecruiterId();
+  const ownerId = user?.id ?? '';
   const [company, setCompany] = useState<CompanyDetail | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
@@ -192,8 +192,32 @@ export function RecruiterCompanyPage() {
           'Tạo hồ sơ công ty thành công! Bạn đã có thể bắt đầu đăng tin tuyển dụng ngay bây giờ.',
         );
       } else {
-        // UC13.3 - Cập nhật thông tin công ty (PATCH /api/companies/:id)
-        const updated = await updateCompany(company.id, payloadBase);
+        // UC13.3 - Cập nhật thông tin công ty (PATCH /api/companies/:id): chỉ gửi trường đã thay đổi
+        const diffPayload: UpdateCompanyPayload = {};
+        if (trimmedName !== company.name) diffPayload.name = trimmedName;
+
+        const nextIndustry = form.industry.trim() || null;
+        if (nextIndustry !== (company.industry ?? null)) diffPayload.industry = nextIndustry;
+
+        const nextSize = form.size.trim() || null;
+        if (nextSize !== (company.size ?? null)) diffPayload.size = nextSize;
+
+        const nextAddress = form.address.trim() || null;
+        if (nextAddress !== (company.address ?? null)) diffPayload.address = nextAddress;
+
+        const nextWebsite = form.website.trim() || null;
+        if (nextWebsite !== (company.website ?? null)) diffPayload.website = nextWebsite;
+
+        const nextLogoUrl = form.logoUrl.trim() || null;
+        if (nextLogoUrl !== (company.logoUrl ?? null)) diffPayload.logoUrl = nextLogoUrl;
+
+        const nextDesc = form.description.trim() || null;
+        if (nextDesc !== (company.description ?? null)) diffPayload.description = nextDesc;
+
+        const updated =
+          Object.keys(diffPayload).length > 0
+            ? await updateCompany(company.id, diffPayload)
+            : company;
         setCompany(updated);
         setForm(companyToFormState(updated));
         setIsEditing(false);

@@ -5,8 +5,10 @@ import {
   createJob,
   deleteJob,
   fetchRecruiterJobs,
+  submitJob,
   updateJob,
   type CreateJobPayload,
+  type UpdateJobPayload,
 } from '../api/jobs.api';
 import { Pagination } from '../components/Pagination';
 import { AppLink } from '../components/Router';
@@ -27,7 +29,6 @@ import {
   JOB_TYPE_LABELS,
   LOCATION_OPTIONS,
 } from '../utils/formatters';
-import { getStoredRecruiterId } from '../utils/recruiter-context';
 
 const SUGGESTED_SKILLS = [
   'NodeJS',
@@ -75,7 +76,10 @@ function toDateInputValue(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toISOString().slice(0, 10);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 function jobToFormState(job: JobItem): JobFormState {
@@ -97,7 +101,7 @@ function jobToFormState(job: JobItem): JobFormState {
 
 export function RecruiterJobsPage() {
   const { user } = useAuth();
-  const ownerId = user?.id ?? getStoredRecruiterId();
+  const ownerId = user?.id ?? '';
   const [company, setCompany] = useState<CompanyDetail | null>(null);
   const [checkingCompany, setCheckingCompany] = useState<boolean>(false);
 
@@ -269,7 +273,7 @@ export function RecruiterJobsPage() {
       salaryMax: maxVal,
       jobType: form.jobType,
       level: form.level,
-      deadline: form.deadline ? new Date(form.deadline).toISOString() : undefined,
+      deadline: form.deadline ? new Date(`${form.deadline}T23:59:59.999`).toISOString() : undefined,
     };
 
     setSaving(true);
@@ -287,12 +291,54 @@ export function RecruiterJobsPage() {
         );
       } else if (formMode === 'edit' && editingJob) {
         const wasApproved = editingJob.status === 'APPROVED';
-        const updated = await updateJob(editingJob.id, {
-          ...basePayload,
-          ...(editingJob.status === 'DRAFT' || editingJob.status === 'REJECTED'
-            ? { status: form.initialStatus }
-            : {}),
-        });
+        const diffPayload: UpdateJobPayload = {};
+
+        const trimmedTitle = form.title.trim();
+        if (trimmedTitle !== editingJob.title) diffPayload.title = trimmedTitle;
+
+        const trimmedDesc = form.description.trim();
+        if (trimmedDesc !== editingJob.description) diffPayload.description = trimmedDesc;
+
+        const nextReq = form.requirements.trim() || null;
+        if (nextReq !== (editingJob.requirements ?? null)) diffPayload.requirements = nextReq;
+
+        const nextBen = form.benefits.trim() || null;
+        if (nextBen !== (editingJob.benefits ?? null)) diffPayload.benefits = nextBen;
+
+        const trimmedLoc = form.location.trim();
+        if (trimmedLoc !== editingJob.location) diffPayload.location = trimmedLoc;
+
+        const skillsChanged =
+          skillsArray.length !== editingJob.skills.length ||
+          skillsArray.some((s, idx) => s !== editingJob.skills[idx]);
+        if (skillsChanged) diffPayload.skills = skillsArray;
+
+        const nextMin = minVal ?? null;
+        if (nextMin !== (editingJob.salaryMin ?? null)) diffPayload.salaryMin = nextMin;
+
+        const nextMax = maxVal ?? null;
+        if (nextMax !== (editingJob.salaryMax ?? null)) diffPayload.salaryMax = nextMax;
+
+        if (form.jobType !== editingJob.jobType) diffPayload.jobType = form.jobType;
+        if (form.level !== editingJob.level) diffPayload.level = form.level;
+
+        const prevDeadlineDate = toDateInputValue(editingJob.deadline);
+        if (form.deadline !== prevDeadlineDate) {
+          diffPayload.deadline = form.deadline
+            ? new Date(`${form.deadline}T23:59:59.999`).toISOString()
+            : null;
+        }
+
+        let updated: JobItem = editingJob;
+        if (Object.keys(diffPayload).length > 0) {
+          updated = await updateJob(editingJob.id, diffPayload);
+        }
+        if (
+          (editingJob.status === 'DRAFT' || editingJob.status === 'REJECTED') &&
+          form.initialStatus === 'PENDING'
+        ) {
+          updated = await submitJob(editingJob.id);
+        }
         if (wasApproved && updated.status === 'PENDING') {
           setSuccessMsg(
             'Đã cập nhật tin tuyển dụng! Tin đã chuyển về trạng thái Chờ duyệt để quản trị viên xét duyệt lại.',
@@ -316,7 +362,7 @@ export function RecruiterJobsPage() {
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      await updateJob(job.id, { status: 'PENDING' });
+      await submitJob(job.id);
       setSuccessMsg(`Đã gửi tin "${job.title}" sang trạng thái Chờ duyệt!`);
       setReloadKey((k) => k + 1);
     } catch (err) {
@@ -853,7 +899,7 @@ export function RecruiterJobsPage() {
                               to={`/recruiter/applicants?jobId=${encodeURIComponent(job.id)}`}
                               className="rms-btn rms-btn-outline rms-btn-sm"
                             >
-                              👥 Xem ứng viên
+                              Xem ứng viên
                             </AppLink>
 
                             {(job.status === 'DRAFT' || job.status === 'REJECTED') && (

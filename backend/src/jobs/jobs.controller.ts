@@ -73,6 +73,13 @@ export class JobsController {
     return this.jobsService.update(id, recruiterId, dto);
   }
 
+  @Patch(':id/submit')
+  @Auth(Role.RECRUITER)
+  @ApiOperation({ summary: 'Gửi tin tuyển dụng chờ duyệt (DRAFT/REJECTED -> PENDING)' })
+  submit(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') recruiterId: string) {
+    return this.jobsService.submit(id, recruiterId);
+  }
+
   @Patch(':id/close')
   @Auth(Role.RECRUITER)
   @ApiOperation({ summary: 'Đóng tin tuyển dụng (UC15)' })

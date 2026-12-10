@@ -162,7 +162,7 @@ describe('JobApplicantsPage (UC16, UC17, UC18 integration)', () => {
     );
 
     // Mở modal Hồ sơ (UC17) kiểm tra đầy đủ thông tin từ UC07
-    await user.click(screen.getByRole('button', { name: 'Hồ sơ (UC17)' }));
+    await user.click(screen.getByRole('button', { name: 'Hồ sơ' }));
 
     await waitFor(() => {
       expect(applicationApi.getRecruiterApplicationDetail).toHaveBeenCalledWith('app-1');
@@ -303,7 +303,7 @@ describe('JobApplicantsPage (UC16, UC17, UC18 integration)', () => {
       expect(screen.getByText('Phạm Minh Quân')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Đổi trạng thái (UC18)' }));
+    await user.click(screen.getByRole('button', { name: 'Đổi trạng thái' }));
 
     const targetSelect = screen.getByLabelText(/Chuyển sang trạng thái tiếp theo/i);
     const optionValues = Array.from(targetSelect.querySelectorAll('option')).map(

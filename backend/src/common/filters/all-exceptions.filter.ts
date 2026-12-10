@@ -39,6 +39,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
           message = 'Dữ liệu đã tồn tại';
           error = 'Conflict';
           break;
+        case 'P2003': // vi phạm khóa ngoại
+          statusCode = HttpStatus.CONFLICT;
+          message = 'Không thể thực hiện vì dữ liệu đang được liên kết';
+          error = 'Conflict';
+          break;
         case 'P2025': // không tìm thấy bản ghi
           statusCode = HttpStatus.NOT_FOUND;
           message = 'Không tìm thấy dữ liệu';

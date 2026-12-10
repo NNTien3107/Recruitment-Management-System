@@ -175,7 +175,9 @@ export const ApplicationHistoryPage: React.FC = () => {
         }}
       >
         <div>
-          <h1 style={{ fontSize: '26px', fontWeight: '700', color: '#111827', margin: '0 0 6px 0' }}>
+          <h1
+            style={{ fontSize: '26px', fontWeight: '700', color: '#111827', margin: '0 0 6px 0' }}
+          >
             Lịch sử ứng tuyển & Quản lý đơn
           </h1>
           <p style={{ color: '#6b7280', fontSize: '14px', margin: 0 }}>
@@ -330,7 +332,13 @@ export const ApplicationHistoryPage: React.FC = () => {
               {applications.map((app) => (
                 <tr key={app.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
                   <td style={{ padding: '16px 20px', fontWeight: '600', color: '#111827' }}>
-                    {app.job?.title || `Job #${app.jobId.slice(0, 8)}`}
+                    <Link
+                      to={`/jobs/${encodeURIComponent(app.job?.id || app.jobId)}`}
+                      style={{ color: '#0f172a', textDecoration: 'none' }}
+                      className="hover:text-blue-600 hover:underline"
+                    >
+                      {app.job?.title || `Job #${app.jobId.slice(0, 8)}`}
+                    </Link>
                   </td>
                   <td style={{ padding: '16px 20px', color: '#4b5563' }}>
                     {app.cv?.name || app.cv?.originalName || 'CV đã nộp'}
@@ -515,10 +523,7 @@ export const ApplicationHistoryPage: React.FC = () => {
                 </div>
               )}
               {selectedApp.statusHistory?.map((history, idx) => (
-                <div
-                  key={history.id || idx}
-                  style={{ marginBottom: '20px', position: 'relative' }}
-                >
+                <div key={history.id || idx} style={{ marginBottom: '20px', position: 'relative' }}>
                   {/* Dot indicator */}
                   <span
                     style={{
