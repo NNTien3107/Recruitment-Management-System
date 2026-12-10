@@ -233,7 +233,7 @@ export const ProfilePage: React.FC = () => {
     <div style={{ maxWidth: '850px', margin: '32px auto', padding: '0 20px' }}>
       <div style={{ marginBottom: '24px' }}>
         <h1 style={{ fontSize: '26px', fontWeight: '700', color: '#111827', margin: '0 0 6px 0' }}>
-          Hồ sơ cá nhân (UC07)
+          Hồ sơ cá nhân
         </h1>
         <p style={{ color: '#6b7280', fontSize: '14px', margin: 0 }}>
           Quản lý thông tin nghề nghiệp, học vấn, kinh nghiệm và kỹ năng chuyên môn của bạn.
@@ -244,16 +244,43 @@ export const ProfilePage: React.FC = () => {
         <div
           role={message.type === 'error' ? 'alert' : 'status'}
           style={{
-            padding: '12px 16px',
-            borderRadius: '8px',
-            marginBottom: '20px',
+            position: 'fixed',
+            right: '24px',
+            bottom: '24px',
+            zIndex: 50,
+            maxWidth: '420px',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: '12px',
+            padding: '14px 16px',
+            borderRadius: '10px',
             fontSize: '14px',
+            fontWeight: 500,
             backgroundColor: message.type === 'success' ? '#f0fdf4' : '#fef2f2',
             color: message.type === 'success' ? '#166534' : '#991b1b',
-            border: `1px solid ${message.type === 'success' ? '#bbf7d0' : '#fecaca'}`,
+            border: `1px solid ${message.type === 'success' ? '#86efac' : '#fca5a5'}`,
+            boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
           }}
         >
-          {message.text}
+          <span>{message.text}</span>
+          <button
+            type="button"
+            onClick={() => setMessage(null)}
+            aria-label="Đóng thông báo"
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'inherit',
+              cursor: 'pointer',
+              fontSize: '16px',
+              lineHeight: 1,
+              padding: '0 2px',
+              opacity: 0.75,
+            }}
+          >
+            ×
+          </button>
         </div>
       )}
 

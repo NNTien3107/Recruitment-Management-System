@@ -259,7 +259,7 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
       });
       setMessage({
         type: 'success',
-        text: `Đã cập nhật trạng thái đơn sang "${STATUS_LABELS[targetStatus as ApplicationStatus]}" thành công (UC18)!`,
+        text: `Đã cập nhật trạng thái đơn sang "${STATUS_LABELS[targetStatus as ApplicationStatus]}" thành công!`,
       });
       setStatusModalApp(null);
       await loadApplicants();
@@ -282,7 +282,7 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
     <div style={{ maxWidth: '1150px', margin: '32px auto', padding: '0 20px' }}>
       <div style={{ marginBottom: '24px' }}>
         <h1 style={{ fontSize: '26px', fontWeight: '700', color: '#111827', margin: '0 0 6px 0' }}>
-          Quản lý ứng viên phía Nhà tuyển dụng (UC16, UC17, UC18)
+          Quản lý ứng viên phía Nhà tuyển dụng
         </h1>
         <p style={{ color: '#6b7280', fontSize: '14px', margin: 0 }}>
           Xem danh sách ứng viên theo tin tuyển dụng, xem chi tiết hồ sơ, tải file CV và chuyển đổi
@@ -636,7 +636,7 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
                           cursor: 'pointer',
                         }}
                       >
-                        Hồ sơ (UC17)
+                        Hồ sơ
                       </button>
 
                       {ALLOWED_TRANSITIONS[app.status]?.length > 0 && (
@@ -654,7 +654,7 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
                             cursor: 'pointer',
                           }}
                         >
-                          Đổi trạng thái (UC18)
+                          Đổi trạng thái
                         </button>
                       )}
                     </div>
@@ -677,7 +677,7 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
         <Modal
           isOpen={!!selectedApp}
           onClose={() => setSelectedApp(null)}
-          title="Chi tiết hồ sơ ứng viên (UC17)"
+          title="Chi tiết hồ sơ ứng viên"
           maxWidth="700px"
         >
           <div
@@ -961,7 +961,7 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
         <Modal
           isOpen={!!statusModalApp}
           onClose={() => setStatusModalApp(null)}
-          title="Cập nhật trạng thái ứng viên (UC18)"
+          title="Cập nhật trạng thái ứng viên"
         >
           <form onSubmit={(e) => void handleStatusSubmit(e)}>
             <div style={{ marginBottom: '16px' }}>
@@ -1101,10 +1101,7 @@ const JobApplicantsWithRouter: React.FC = () => {
   );
 
   return (
-    <JobApplicantsContent
-      initialJobId={initialJobId}
-      onSyncJobIdToUrl={handleSyncJobIdToUrl}
-    />
+    <JobApplicantsContent initialJobId={initialJobId} onSyncJobIdToUrl={handleSyncJobIdToUrl} />
   );
 };
 

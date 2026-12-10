@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applicationApi, type ApplicationItem } from '../../api/applicationApi';
 import { ApplicationHistoryPage } from './ApplicationHistoryPage';
@@ -113,7 +114,11 @@ describe('ApplicationHistoryPage (UC10, UC11)', () => {
   });
 
   it('hiển thị danh sách đơn ứng tuyển và chỉ hiện nút Rút đơn cho đơn hợp lệ (UC11)', async () => {
-    render(<ApplicationHistoryPage />);
+    render(
+      <MemoryRouter>
+        <ApplicationHistoryPage />
+      </MemoryRouter>,
+    );
 
     expect(screen.getByText('Đang tải lịch sử ứng tuyển...')).toBeInTheDocument();
 
@@ -141,7 +146,11 @@ describe('ApplicationHistoryPage (UC10, UC11)', () => {
     };
     vi.mocked(applicationApi.withdrawApplication).mockResolvedValue(updatedApp);
 
-    render(<ApplicationHistoryPage />);
+    render(
+      <MemoryRouter>
+        <ApplicationHistoryPage />
+      </MemoryRouter>,
+    );
 
     await waitFor(() => {
       expect(screen.getByText('Senior Frontend Developer')).toBeInTheDocument();
@@ -188,7 +197,11 @@ describe('ApplicationHistoryPage (UC10, UC11)', () => {
       new Error('Đơn ứng tuyển này đã được rút trước đó'),
     );
 
-    render(<ApplicationHistoryPage />);
+    render(
+      <MemoryRouter>
+        <ApplicationHistoryPage />
+      </MemoryRouter>,
+    );
 
     await waitFor(() => {
       expect(screen.getByText('Senior Frontend Developer')).toBeInTheDocument();
@@ -226,7 +239,11 @@ describe('ApplicationHistoryPage (UC10, UC11)', () => {
         meta: { page: 1, pageSize: 10, total: 5, totalPages: 1 },
       });
 
-    render(<ApplicationHistoryPage />);
+    render(
+      <MemoryRouter>
+        <ApplicationHistoryPage />
+      </MemoryRouter>,
+    );
 
     await waitFor(() => {
       expect(screen.getByText('Senior Frontend Developer')).toBeInTheDocument();
@@ -270,7 +287,11 @@ describe('ApplicationHistoryPage (UC10, UC11)', () => {
 
   it('debounce tìm kiếm từ khóa để không gọi API trên từng phím gõ (L9)', async () => {
     const user = userEvent.setup();
-    render(<ApplicationHistoryPage />);
+    render(
+      <MemoryRouter>
+        <ApplicationHistoryPage />
+      </MemoryRouter>,
+    );
 
     await waitFor(() => {
       expect(applicationApi.getMyApplications).toHaveBeenCalledTimes(1);
