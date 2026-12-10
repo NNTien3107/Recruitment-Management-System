@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ApplicationStatus, JobStatus, Prisma } from '@prisma/client';
 import { buildPaginated } from '../common/utils/pagination';
+import { getStartOfVietnamDay } from '../common/utils/vietnam-date';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateJobDto } from './dto/create-job.dto';
 import { JobSort, QueryJobsDto } from './dto/query-jobs.dto';
@@ -98,10 +99,10 @@ export class JobsService {
       throw new BadRequestException('Mức lương tối thiểu không được lớn hơn mức lương tối đa');
     }
 
-    const now = new Date();
+    const deadlineCutoff = getStartOfVietnamDay();
     const andConditions: Prisma.JobWhereInput[] = [
       {
-        OR: [{ deadline: null }, { deadline: { gte: now } }],
+        OR: [{ deadline: null }, { deadline: { gte: deadlineCutoff } }],
       },
     ];
 
@@ -257,13 +258,13 @@ export class JobsService {
    * @param onlyApproved Nếu true, chỉ cho phép xem tin đã APPROVED và còn hạn (dành cho Guest/Candidate)
    */
   async findOne(id: string, onlyApproved = false) {
-    const now = new Date();
+    const deadlineCutoff = getStartOfVietnamDay();
     const where: Prisma.JobWhereInput = {
       id,
       deletedAt: null,
       ...(onlyApproved && {
         status: JobStatus.APPROVED,
-        OR: [{ deadline: null }, { deadline: { gte: now } }],
+        OR: [{ deadline: null }, { deadline: { gte: deadlineCutoff } }],
       }),
     };
 

@@ -1,31 +1,31 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 
 import { applicationApi } from '../../api/applicationApi';
 import type { ApplicationItem, ApplicationStatus } from '../../api/applicationApi';
-
-import { cvApi } from '../../api/cvApi';
-import type { CvItem } from '../../api/cvApi';
-
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Pagination } from '../../components/Pagination';
 import type { PaginationMeta } from '../../types/models';
 
+const PAGE_SIZE = 10;
+const SEARCH_DEBOUNCE_MS = 400;
+
 export const ApplicationHistoryPage: React.FC = () => {
+  const inRouter = useInRouterContext();
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta>({
+    page: 1,
+    pageSize: PAGE_SIZE,
+    total: 0,
+    totalPages: 0,
+  });
+  const [page, setPage] = useState<number>(1);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | ''>('');
   const [keyword, setKeyword] = useState('');
   const [appliedKeyword, setAppliedKeyword] = useState('');
   const [selectedApp, setSelectedApp] = useState<ApplicationItem | null>(null);
-
-  // Apply Modal state (UC09)
-  const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
-  const [cvList, setCvList] = useState<CvItem[]>([]);
-  const [applyJobId, setApplyJobId] = useState('');
-  const [applyCvId, setApplyCvId] = useState('');
-  const [applyCoverLetter, setApplyCoverLetter] = useState('');
-  const [applying, setApplying] = useState(false);
 
   // Withdraw Modal state (UC11 - FR-13)
   const [withdrawApp, setWithdrawApp] = useState<ApplicationItem | null>(null);
@@ -33,14 +33,6 @@ export const ApplicationHistoryPage: React.FC = () => {
   const [withdrawing, setWithdrawing] = useState(false);
 
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-
-  const [page, setPage] = useState(1);
-  const [meta, setMeta] = useState<PaginationMeta>({
-    page: 1,
-    pageSize: 20,
-    total: 0,
-    totalPages: 0,
-  });
 
   /**
    * Kiểm tra xem đơn ứng tuyển có đủ điều kiện rút hay không (FR-13).
@@ -50,19 +42,40 @@ export const ApplicationHistoryPage: React.FC = () => {
     return !['ACCEPTED', 'REJECTED', 'WITHDRAWN'].includes(status);
   };
 
+  // Debounce từ khóa tìm kiếm (L9): không gọi API mỗi lần gõ phím, tự dọn timer khi thay đổi/unmount
+  useEffect(() => {
+    const trimmed = keyword.trim();
+    if (trimmed === appliedKeyword) {
+      return;
+    }
+
+    const timerId = window.setTimeout(() => {
+      setPage(1);
+      setAppliedKeyword(trimmed);
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [keyword, appliedKeyword]);
+
   const loadApplications = useCallback(async () => {
     try {
       setLoading(true);
       const res = await applicationApi.getMyApplications({
         page,
-        pageSize: 20,
+        pageSize: PAGE_SIZE,
         status: statusFilter || undefined,
         keyword: appliedKeyword || undefined,
       });
-      setApplications(res.data);
-      if (res.meta) {
-        setMeta(res.meta);
+
+      if (res.meta.totalPages > 0 && page > res.meta.totalPages) {
+        setPage(res.meta.totalPages);
+        return;
       }
+
+      setApplications(res.data);
+      setMeta(res.meta);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setMessage({ type: 'error', text: `Lỗi tải lịch sử ứng tuyển: ${msg}` });
@@ -75,42 +88,15 @@ export const ApplicationHistoryPage: React.FC = () => {
     void Promise.resolve().then(loadApplications);
   }, [loadApplications]);
 
-  const openApplyModal = async () => {
-    try {
-      const cvs = await cvApi.getCvs();
-      setCvList(cvs);
-      const defaultCv = cvs.find((c) => c.isDefault) || cvs[0];
-      if (defaultCv) setApplyCvId(defaultCv.id);
-      setIsApplyModalOpen(true);
-    } catch {
-      alert('Vui lòng tải lên ít nhất 1 CV trong trang Quản lý CV trước khi nộp đơn');
-    }
-  };
-
-  const handleApplySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!applyJobId || !applyCvId) {
-      alert('Vui lòng nhập Job ID và chọn CV ứng tuyển');
-      return;
-    }
-
-    try {
-      setApplying(true);
-      await applicationApi.applyJob({
-        jobId: applyJobId,
-        cvId: applyCvId,
-        coverLetter: applyCoverLetter,
-      });
-      setMessage({ type: 'success', text: 'Nộp hồ sơ ứng tuyển thành công (UC09)!' });
-      setIsApplyModalOpen(false);
-      setApplyJobId('');
-      setApplyCoverLetter('');
-      await loadApplications();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      alert(`Không thể nộp đơn: ${msg}`);
-    } finally {
-      setApplying(false);
+  const handleManualSearch = () => {
+    const trimmed = keyword.trim();
+    if (trimmed !== appliedKeyword) {
+      setPage(1);
+      setAppliedKeyword(trimmed);
+    } else if (page !== 1) {
+      setPage(1);
+    } else {
+      void loadApplications();
     }
   };
 
@@ -163,6 +149,19 @@ export const ApplicationHistoryPage: React.FC = () => {
     }
   };
 
+  const browseJobsButtonStyle: React.CSSProperties = {
+    backgroundColor: '#2563eb',
+    color: '#fff',
+    border: 'none',
+    padding: '10px 20px',
+    borderRadius: '8px',
+    fontSize: '14px',
+    fontWeight: '600',
+    cursor: 'pointer',
+    textDecoration: 'none',
+    display: 'inline-block',
+  };
+
   return (
     <div style={{ maxWidth: '1050px', margin: '32px auto', padding: '0 20px' }}>
       <div
@@ -171,12 +170,12 @@ export const ApplicationHistoryPage: React.FC = () => {
           justifyContent: 'space-between',
           alignItems: 'center',
           marginBottom: '24px',
+          gap: '12px',
+          flexWrap: 'wrap',
         }}
       >
         <div>
-          <h1
-            style={{ fontSize: '26px', fontWeight: '700', color: '#111827', margin: '0 0 6px 0' }}
-          >
+          <h1 style={{ fontSize: '26px', fontWeight: '700', color: '#111827', margin: '0 0 6px 0' }}>
             Lịch sử ứng tuyển & Quản lý đơn
           </h1>
           <p style={{ color: '#6b7280', fontSize: '14px', margin: 0 }}>
@@ -184,22 +183,15 @@ export const ApplicationHistoryPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openApplyModal}
-          style={{
-            backgroundColor: '#2563eb',
-            color: '#fff',
-            border: 'none',
-            padding: '10px 20px',
-            borderRadius: '8px',
-            fontSize: '14px',
-            fontWeight: '600',
-            cursor: 'pointer',
-          }}
-        >
-          + Ứng tuyển mới (UC09)
-        </button>
+        {inRouter ? (
+          <Link to="/jobs" style={browseJobsButtonStyle}>
+            Tìm việc làm mới
+          </Link>
+        ) : (
+          <a href="/jobs" style={browseJobsButtonStyle}>
+            Tìm việc làm mới
+          </a>
+        )}
       </div>
 
       {message && (
@@ -232,13 +224,14 @@ export const ApplicationHistoryPage: React.FC = () => {
       >
         <input
           type="text"
+          maxLength={100}
           placeholder="Tìm theo tiêu đề việc làm..."
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
-              setPage(1);
-              setAppliedKeyword(keyword.trim());
+              e.preventDefault();
+              handleManualSearch();
             }
           }}
           style={{
@@ -251,10 +244,11 @@ export const ApplicationHistoryPage: React.FC = () => {
         />
 
         <select
+          aria-label="Lọc theo trạng thái ứng tuyển"
           value={statusFilter}
           onChange={(e) => {
-            setPage(1);
             setStatusFilter(e.target.value as ApplicationStatus | '');
+            setPage(1);
           }}
           style={{
             padding: '8px 14px',
@@ -276,10 +270,7 @@ export const ApplicationHistoryPage: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => {
-            setPage(1);
-            setAppliedKeyword(keyword.trim());
-          }}
+          onClick={handleManualSearch}
           style={{
             backgroundColor: '#f3f4f6',
             border: '1px solid #d1d5db',
@@ -353,7 +344,7 @@ export const ApplicationHistoryPage: React.FC = () => {
                   <td style={{ padding: '16px 20px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <button
                       type="button"
-                      onClick={() => viewDetail(app)}
+                      onClick={() => void viewDetail(app)}
                       style={{
                         backgroundColor: '#eff6ff',
                         color: '#2563eb',
@@ -407,7 +398,11 @@ export const ApplicationHistoryPage: React.FC = () => {
         )}
       </div>
 
-      {!loading && <Pagination meta={meta} onPageChange={setPage} />}
+      {!loading && meta.totalPages > 1 && (
+        <div style={{ marginTop: '20px' }}>
+          <Pagination meta={meta} onPageChange={(nextPage) => setPage(nextPage)} />
+        </div>
+      )}
 
       {/* Modal Xem tiến trình đơn ứng tuyển (UC10) */}
       {selectedApp && (
@@ -508,7 +503,11 @@ export const ApplicationHistoryPage: React.FC = () => {
             </div>
 
             <div
-              style={{ position: 'relative', paddingLeft: '24px', borderLeft: '2px solid #e5e7eb' }}
+              style={{
+                position: 'relative',
+                paddingLeft: '24px',
+                borderLeft: '2px solid #e5e7eb',
+              }}
             >
               {(!selectedApp.statusHistory || selectedApp.statusHistory.length === 0) && (
                 <div style={{ color: '#6b7280', fontSize: '13px' }}>
@@ -516,7 +515,10 @@ export const ApplicationHistoryPage: React.FC = () => {
                 </div>
               )}
               {selectedApp.statusHistory?.map((history, idx) => (
-                <div key={history.id || idx} style={{ marginBottom: '20px', position: 'relative' }}>
+                <div
+                  key={history.id || idx}
+                  style={{ marginBottom: '20px', position: 'relative' }}
+                >
                   {/* Dot indicator */}
                   <span
                     style={{
@@ -562,7 +564,7 @@ export const ApplicationHistoryPage: React.FC = () => {
           title="Xác nhận rút đơn ứng tuyển (UC11)"
           maxWidth="500px"
         >
-          <form onSubmit={handleWithdrawSubmit}>
+          <form onSubmit={(e) => void handleWithdrawSubmit(e)}>
             <div style={{ marginBottom: '16px' }}>
               <p
                 style={{
@@ -661,138 +663,6 @@ export const ApplicationHistoryPage: React.FC = () => {
           </form>
         </Modal>
       )}
-
-      {/* Modal Nộp đơn ứng tuyển (UC09) */}
-      <Modal
-        isOpen={isApplyModalOpen}
-        onClose={() => setIsApplyModalOpen(false)}
-        title="Nộp đơn ứng tuyển việc làm (UC09)"
-      >
-        <form onSubmit={handleApplySubmit}>
-          <div style={{ marginBottom: '16px' }}>
-            <label
-              style={{
-                display: 'block',
-                fontSize: '14px',
-                fontWeight: '500',
-                color: '#374151',
-                marginBottom: '6px',
-              }}
-            >
-              ID Tin tuyển dụng (Job ID UUID) *
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="VD: 123e4567-e89b-12d3-a456-426614174000"
-              value={applyJobId}
-              onChange={(e) => setApplyJobId(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: '8px',
-                border: '1px solid #d1d5db',
-                fontSize: '14px',
-                boxSizing: 'border-box',
-              }}
-            />
-          </div>
-
-          <div style={{ marginBottom: '16px' }}>
-            <label
-              style={{
-                display: 'block',
-                fontSize: '14px',
-                fontWeight: '500',
-                color: '#374151',
-                marginBottom: '6px',
-              }}
-            >
-              Chọn CV ứng tuyển *
-            </label>
-            <select
-              value={applyCvId}
-              onChange={(e) => setApplyCvId(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: '8px',
-                border: '1px solid #d1d5db',
-                fontSize: '14px',
-                backgroundColor: '#ffffff',
-                boxSizing: 'border-box',
-              }}
-            >
-              {cvList.map((cv) => (
-                <option key={cv.id} value={cv.id}>
-                  {cv.name} {cv.isDefault ? '(Mặc định)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div style={{ marginBottom: '20px' }}>
-            <label
-              style={{
-                display: 'block',
-                fontSize: '14px',
-                fontWeight: '500',
-                color: '#374151',
-                marginBottom: '6px',
-              }}
-            >
-              Thư giới thiệu (Cover Letter)
-            </label>
-            <textarea
-              rows={4}
-              placeholder="Nêu bật lý do bạn phù hợp với vị trí này..."
-              value={applyCoverLetter}
-              onChange={(e) => setApplyCoverLetter(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: '8px',
-                border: '1px solid #d1d5db',
-                fontSize: '14px',
-                resize: 'vertical',
-                boxSizing: 'border-box',
-              }}
-            />
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-            <button
-              type="button"
-              onClick={() => setIsApplyModalOpen(false)}
-              style={{
-                padding: '10px 18px',
-                borderRadius: '8px',
-                border: '1px solid #d1d5db',
-                backgroundColor: '#fff',
-                color: '#374151',
-                cursor: 'pointer',
-              }}
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={applying}
-              style={{
-                padding: '10px 22px',
-                borderRadius: '8px',
-                border: 'none',
-                backgroundColor: '#2563eb',
-                color: '#fff',
-                fontWeight: '600',
-                cursor: applying ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {applying ? 'Đang gửi hồ sơ...' : 'Nộp hồ sơ'}
-            </button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 };

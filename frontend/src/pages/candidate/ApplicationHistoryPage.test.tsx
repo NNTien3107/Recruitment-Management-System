@@ -209,4 +209,91 @@ describe('ApplicationHistoryPage (UC10, UC11)', () => {
       ).toBeInTheDocument();
     });
   });
+
+  it('hỗ trợ phân trang danh sách lịch sử ứng tuyển và đặt lại về trang 1 khi đổi bộ lọc (M7)', async () => {
+    const user = userEvent.setup();
+    vi.mocked(applicationApi.getMyApplications)
+      .mockResolvedValueOnce({
+        data: [mockApplications[0]],
+        meta: { page: 1, pageSize: 10, total: 25, totalPages: 3 },
+      })
+      .mockResolvedValueOnce({
+        data: [mockApplications[1]],
+        meta: { page: 2, pageSize: 10, total: 25, totalPages: 3 },
+      })
+      .mockResolvedValueOnce({
+        data: [mockApplications[0]],
+        meta: { page: 1, pageSize: 10, total: 5, totalPages: 1 },
+      });
+
+    render(<ApplicationHistoryPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Senior Frontend Developer')).toBeInTheDocument();
+    });
+
+    expect(applicationApi.getMyApplications).toHaveBeenNthCalledWith(1, {
+      page: 1,
+      pageSize: 10,
+      status: undefined,
+      keyword: undefined,
+    });
+
+    // Chuyển sang trang 2 qua component Pagination
+    await user.click(screen.getByRole('button', { name: '2' }));
+
+    await waitFor(() => {
+      expect(applicationApi.getMyApplications).toHaveBeenNthCalledWith(2, {
+        page: 2,
+        pageSize: 10,
+        status: undefined,
+        keyword: undefined,
+      });
+      expect(screen.getByText('DevOps Engineer')).toBeInTheDocument();
+    });
+
+    // Đổi bộ lọc trạng thái -> tự động quay về trang 1
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Lọc theo trạng thái ứng tuyển' }),
+      'APPLIED',
+    );
+
+    await waitFor(() => {
+      expect(applicationApi.getMyApplications).toHaveBeenNthCalledWith(3, {
+        page: 1,
+        pageSize: 10,
+        status: 'APPLIED',
+        keyword: undefined,
+      });
+    });
+  });
+
+  it('debounce tìm kiếm từ khóa để không gọi API trên từng phím gõ (L9)', async () => {
+    const user = userEvent.setup();
+    render(<ApplicationHistoryPage />);
+
+    await waitFor(() => {
+      expect(applicationApi.getMyApplications).toHaveBeenCalledTimes(1);
+    });
+
+    const searchInput = screen.getByPlaceholderText('Tìm theo tiêu đề việc làm...');
+    await user.type(searchInput, 'Backend');
+
+    // Ngay sau khi gõ nhiều ký tự, chưa gọi thêm API trước khi hết thời gian debounce
+    expect(applicationApi.getMyApplications).toHaveBeenCalledTimes(1);
+
+    // Sau khoảng debounce (~400ms), chỉ gọi thêm đúng 1 lần với từ khóa hoàn chỉnh
+    await waitFor(
+      () => {
+        expect(applicationApi.getMyApplications).toHaveBeenCalledTimes(2);
+        expect(applicationApi.getMyApplications).toHaveBeenLastCalledWith({
+          page: 1,
+          pageSize: 10,
+          status: undefined,
+          keyword: 'Backend',
+        });
+      },
+      { timeout: 1500 },
+    );
+  });
 });

@@ -6,6 +6,7 @@ export interface CvItem {
   id: string;
   candidateId: string;
   name: string;
+  fileKey?: string;
   originalName: string;
   mimeType: string;
   fileSize: number;

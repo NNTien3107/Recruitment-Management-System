@@ -489,20 +489,13 @@ async function main() {
     }
   }
 
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('Không được phép chạy script crawl-jobs trên môi trường production.');
-  }
-
   if (shouldClean) {
-    console.log(
-      '🧹 Đang xóa các tin tuyển dụng chưa có đơn ứng tuyển và công ty trống (--clean)...',
-    );
-    await prisma.job.deleteMany({
-      where: { applications: { none: {} } },
-    });
-    await prisma.company.deleteMany({
-      where: { jobs: { none: {} } },
-    });
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Không cho phép chạy cờ --clean trên môi trường production (BR-05)');
+    }
+    console.log('🧹 Đang xóa dữ liệu tin tuyển dụng và công ty cũ chưa có đơn ứng tuyển (--clean)...');
+    await prisma.job.deleteMany({ where: { applications: { none: {} } } });
+    await prisma.company.deleteMany({ where: { jobs: { none: {} } } });
   }
 
   const passwordHash = await argon2.hash('Password123!');

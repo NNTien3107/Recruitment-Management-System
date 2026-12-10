@@ -1,4 +1,9 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -193,10 +198,17 @@ describe('LocalStorageService', () => {
       expect(text).toBe('Hello Stream Test');
     });
 
-    it('báo lỗi NotFoundException khi file không tồn tại', async () => {
-      await expect(service.getFile('non-existent-file.txt')).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
+    it('báo lỗi NotFoundException chung không lộ key hoặc đường dẫn tuyệt đối khi file không tồn tại', async () => {
+      const secretKey = 'cvs/secret-internal-key.pdf';
+      await expect(service.getFile(secretKey)).rejects.toThrow(NotFoundException);
+      try {
+        await service.getFile(secretKey);
+      } catch (err) {
+        const msg = (err as Error).message;
+        expect(msg).toBe('File không tồn tại');
+        expect(msg).not.toContain(secretKey);
+        expect(msg).not.toContain(testUploadDir);
+      }
     });
   });
 
@@ -248,10 +260,35 @@ describe('LocalStorageService', () => {
       expect(await service.exists(res.key)).toBe(false);
     });
 
-    it('báo lỗi NotFoundException khi xóa file không tồn tại', async () => {
-      await expect(service.delete('file-not-found-to-delete.pdf')).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
+    it('báo lỗi NotFoundException khi xóa file không tồn tại mà không lộ key', async () => {
+      const missingKey = 'cvs/file-not-found-to-delete.pdf';
+      await expect(service.delete(missingKey)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.delete(missingKey)).rejects.toThrow('File không tồn tại');
+    });
+
+    it('ẩn thông tin lỗi hệ điều hành thô trong phản hồi client nhưng vẫn ghi log chi tiết (L3)', async () => {
+      const loggerErrorSpy = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const writeSpy = jest
+        .spyOn(fs.promises, 'writeFile')
+        .mockRejectedValueOnce(
+          new Error(`ENOSPC: no space left on device, open '${testUploadDir}/secret.pdf'`),
+        );
+
+      try {
+        await expect(
+          service.upload({
+            buffer: Buffer.from('%PDF-1.4 test'),
+            originalname: 'cv.pdf',
+          }),
+        ).rejects.toThrow(new InternalServerErrorException('Không thể lưu file lên máy chủ'));
+
+        expect(loggerErrorSpy).toHaveBeenCalledWith(expect.stringContaining(testUploadDir));
+      } finally {
+        writeSpy.mockRestore();
+        loggerErrorSpy.mockRestore();
+      }
     });
   });
 });

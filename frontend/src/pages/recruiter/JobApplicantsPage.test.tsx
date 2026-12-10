@@ -1,9 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applicationApi, type ApplicationItem } from '../../api/applicationApi';
 import { fetchRecruiterJobs } from '../../api/jobs.api';
+import type { JobItem } from '../../types/models';
 import { JobApplicantsPage } from './JobApplicantsPage';
 
 vi.mock('../../api/applicationApi', () => ({
@@ -19,10 +20,42 @@ vi.mock('../../api/jobs.api', () => ({
   fetchRecruiterJobs: vi.fn(),
 }));
 
+const JOB_ID_1 = '11111111-1111-1111-1111-111111111111';
+const JOB_ID_2 = '22222222-2222-2222-2222-222222222222';
+
+const mockRecruiterJobs: JobItem[] = [
+  {
+    id: JOB_ID_1,
+    companyId: 'comp-1',
+    title: 'Senior NestJS Engineer',
+    description: 'Phát triển hệ thống Backend',
+    location: 'Hà Nội',
+    skills: ['NestJS', 'TypeScript'],
+    jobType: 'FULL_TIME',
+    level: 'SENIOR',
+    status: 'APPROVED',
+    createdAt: '2026-11-20T00:00:00Z',
+    updatedAt: '2026-11-20T00:00:00Z',
+  },
+  {
+    id: JOB_ID_2,
+    companyId: 'comp-1',
+    title: 'Frontend React Engineer',
+    description: 'Phát triển giao diện Web',
+    location: 'Hồ Chí Minh',
+    skills: ['React', 'TypeScript'],
+    jobType: 'FULL_TIME',
+    level: 'MIDDLE',
+    status: 'APPROVED',
+    createdAt: '2026-11-21T00:00:00Z',
+    updatedAt: '2026-11-21T00:00:00Z',
+  },
+];
+
 const mockApplicant: ApplicationItem = {
   id: 'app-1',
   candidateId: 'cand-1',
-  jobId: '11111111-1111-1111-1111-111111111111',
+  jobId: JOB_ID_1,
   cvId: 'cv-1',
   coverLetter: 'Rất mong được hợp tác cùng quý công ty.',
   status: 'APPLIED',
@@ -82,27 +115,13 @@ const mockApplicant: ApplicationItem = {
   ],
 };
 
-describe('JobApplicantsPage (UC16, UC17 integration)', () => {
+describe('JobApplicantsPage (UC16, UC17, UC18 integration)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(fetchRecruiterJobs).mockResolvedValue({
       success: true,
-      data: [
-        {
-          id: '11111111-1111-1111-1111-111111111111',
-          companyId: 'comp-1',
-          title: 'Fullstack Engineer',
-          description: 'Build apps',
-          location: 'Đà Nẵng',
-          skills: ['TypeScript'],
-          jobType: 'FULL_TIME',
-          level: 'MIDDLE',
-          status: 'APPROVED',
-          createdAt: '2026-11-20T00:00:00Z',
-          updatedAt: '2026-11-20T00:00:00Z',
-        },
-      ],
-      meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+      data: mockRecruiterJobs,
+      meta: { page: 1, pageSize: 50, total: 2, totalPages: 1 },
     });
     vi.mocked(applicationApi.getJobApplications).mockResolvedValue({
       data: [mockApplicant],
@@ -112,17 +131,27 @@ describe('JobApplicantsPage (UC16, UC17 integration)', () => {
     vi.mocked(applicationApi.downloadApplicantCv).mockResolvedValue(undefined);
   });
 
-  it('hiển thị đầy đủ kinh nghiệm, học vấn của hồ sơ ứng viên (UC07 -> UC17) và tải CV có xác thực token', async () => {
+  it('chọn tin tuyển dụng từ danh sách của Recruiter (không phải tự gõ UUID), xem chi tiết hồ sơ và tải CV (M6, UC17)', async () => {
     const user = userEvent.setup();
 
-    render(
-      <MemoryRouter initialEntries={['/recruiter/applicants']}>
-        <JobApplicantsPage />
-      </MemoryRouter>,
-    );
+    render(<JobApplicantsPage />);
+
+    const jobSelect = await screen.findByRole('combobox', { name: 'Chọn tin tuyển dụng' });
+    await waitFor(() => {
+      expect(jobSelect).not.toBeDisabled();
+    });
+
+    await user.selectOptions(jobSelect, JOB_ID_1);
 
     await waitFor(() => {
       expect(screen.getByText('Phạm Minh Quân')).toBeInTheDocument();
+    });
+
+    expect(applicationApi.getJobApplications).toHaveBeenCalledWith(JOB_ID_1, {
+      page: 1,
+      pageSize: 10,
+      status: undefined,
+      keyword: undefined,
     });
 
     // Tải CV trực tiếp từ bảng danh sách
@@ -145,5 +174,144 @@ describe('JobApplicantsPage (UC16, UC17 integration)', () => {
     // Tải CV từ trong modal chi tiết
     await user.click(screen.getByRole('button', { name: 'Tải CV ứng viên' }));
     expect(applicationApi.downloadApplicantCv).toHaveBeenCalledTimes(2);
+  });
+
+  it('tự động tải ứng viên khi điều hướng từ trang Quản lý tin qua tham số ?jobId= và từ chối jobId lạ (M6)', async () => {
+    const { unmount } = render(
+      <MemoryRouter initialEntries={[`/recruiter/applicants?jobId=${JOB_ID_1}`]}>
+        <Routes>
+          <Route path="/recruiter/applicants" element={<JobApplicantsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Phạm Minh Quân')).toBeInTheDocument();
+    });
+    expect(applicationApi.getJobApplications).toHaveBeenCalledWith(
+      JOB_ID_1,
+      expect.objectContaining({ page: 1, pageSize: 10 }),
+    );
+
+    unmount();
+    vi.mocked(applicationApi.getJobApplications).mockClear();
+
+    render(
+      <MemoryRouter initialEntries={['/recruiter/applicants?jobId=foreign-recruiter-job']}>
+        <Routes>
+          <Route path="/recruiter/applicants" element={<JobApplicantsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/không tồn tại hoặc không thuộc quyền quản lý của bạn/i),
+      ).toBeInTheDocument();
+    });
+    expect(applicationApi.getJobApplications).not.toHaveBeenCalled();
+  });
+
+  it('hỗ trợ phân trang danh sách ứng viên, reset trang khi đổi tin/bộ lọc và debounce tìm kiếm (M7, L9)', async () => {
+    const user = userEvent.setup();
+    vi.mocked(applicationApi.getJobApplications)
+      .mockResolvedValueOnce({
+        data: [mockApplicant],
+        meta: { page: 1, pageSize: 10, total: 22, totalPages: 3 },
+      })
+      .mockResolvedValueOnce({
+        data: [{ ...mockApplicant, id: 'app-page-2' }],
+        meta: { page: 2, pageSize: 10, total: 22, totalPages: 3 },
+      })
+      .mockResolvedValueOnce({
+        data: [mockApplicant],
+        meta: { page: 1, pageSize: 10, total: 5, totalPages: 1 },
+      })
+      .mockResolvedValueOnce({
+        data: [mockApplicant],
+        meta: { page: 1, pageSize: 10, total: 1, totalPages: 1 },
+      });
+
+    render(
+      <MemoryRouter initialEntries={[`/recruiter/applicants?jobId=${JOB_ID_1}`]}>
+        <Routes>
+          <Route path="/recruiter/applicants" element={<JobApplicantsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Phạm Minh Quân')).toBeInTheDocument();
+    });
+
+    // Sang trang 2
+    await user.click(screen.getByRole('button', { name: '2' }));
+    await waitFor(() => {
+      expect(applicationApi.getJobApplications).toHaveBeenNthCalledWith(2, JOB_ID_1, {
+        page: 2,
+        pageSize: 10,
+        status: undefined,
+        keyword: undefined,
+      });
+    });
+
+    // Đổi sang tin tuyển dụng thứ 2 -> reset về trang 1
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Chọn tin tuyển dụng' }),
+      JOB_ID_2,
+    );
+    await waitFor(() => {
+      expect(applicationApi.getJobApplications).toHaveBeenNthCalledWith(3, JOB_ID_2, {
+        page: 1,
+        pageSize: 10,
+        status: undefined,
+        keyword: undefined,
+      });
+    });
+
+    // Gõ nhiều ký tự liên tiếp -> debounce chỉ gọi API 1 lần
+    const keywordInput = screen.getByPlaceholderText('Tên hoặc email ứng viên...');
+    await user.type(keywordInput, 'Quân');
+    expect(applicationApi.getJobApplications).toHaveBeenCalledTimes(3);
+
+    await waitFor(
+      () => {
+        expect(applicationApi.getJobApplications).toHaveBeenCalledTimes(4);
+        expect(applicationApi.getJobApplications).toHaveBeenLastCalledWith(JOB_ID_2, {
+          page: 1,
+          pageSize: 10,
+          status: undefined,
+          keyword: 'Quân',
+        });
+      },
+      { timeout: 1500 },
+    );
+  });
+
+  it('loại bỏ tùy chọn "Ứng viên rút đơn (WITHDRAWN)" khỏi modal đổi trạng thái của Recruiter (UC18 - H3)', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <MemoryRouter initialEntries={[`/recruiter/applicants?jobId=${JOB_ID_1}`]}>
+        <Routes>
+          <Route path="/recruiter/applicants" element={<JobApplicantsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Phạm Minh Quân')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Đổi trạng thái (UC18)' }));
+
+    const targetSelect = screen.getByLabelText(/Chuyển sang trạng thái tiếp theo/i);
+    const optionValues = Array.from(targetSelect.querySelectorAll('option')).map(
+      (opt) => opt.value,
+    );
+
+    expect(optionValues).toEqual(['REVIEWING', 'REJECTED']);
+    expect(optionValues).not.toContain('WITHDRAWN');
+    expect(screen.queryByText(/Ứng viên rút đơn/i)).not.toBeInTheDocument();
   });
 });

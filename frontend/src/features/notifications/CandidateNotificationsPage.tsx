@@ -26,7 +26,12 @@ const dateFormat = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeS
 
 function NotificationItem({ notification }: { notification: CandidateNotification }) {
   const { payload, type, createdAt } = notification;
-  const title = type === 'APPLICATION_STATUS_CHANGED' ? 'Cập nhật hồ sơ' : interviewTitles[type];
+  const title =
+    type === 'APPLICATION_STATUS_CHANGED'
+      ? 'Cập nhật hồ sơ'
+      : type === 'APPLICATION_WITHDRAWN'
+        ? 'Ứng viên rút hồ sơ'
+        : interviewTitles[type];
 
   return (
     <li className="grid gap-2 rounded-lg border border-gray-200 bg-white p-4">
@@ -43,6 +48,11 @@ function NotificationItem({ notification }: { notification: CandidateNotificatio
           {' → '}
           {statusLabels[payload.status] ?? payload.status}
         </p>
+      ) : type === 'APPLICATION_WITHDRAWN' ? (
+        <div className="grid gap-1 text-sm text-gray-700">
+          <p>Ứng viên {payload.candidateName} đã rút hồ sơ ứng tuyển.</p>
+          {payload.reason && <p>Lý do: {payload.reason}</p>}
+        </div>
       ) : (
         <dl className="grid gap-1 text-sm text-gray-700">
           <div className="flex flex-wrap gap-x-2">

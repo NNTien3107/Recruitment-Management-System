@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { StorageService } from '../common/storage';
 import { normalizeUploadedFilename } from '../common/utils/file-response';
 import { validateCvFile } from '../common/validators/file-signature.validator';
@@ -21,7 +22,7 @@ export const cvSelect = {
   isDefault: true,
   createdAt: true,
   updatedAt: true,
-};
+} satisfies Prisma.CvSelect;
 
 @Injectable()
 export class CvsService {
@@ -29,6 +30,32 @@ export class CvsService {
     private readonly prisma: PrismaService,
     private readonly storageService: StorageService,
   ) {}
+
+  /**
+   * Khóa dòng User của ứng viên trong transaction để tuần tự hóa các thao tác
+   * tạo/cập nhật/xóa CV đồng thời, đảm bảo mỗi ứng viên luôn có tối đa 1 CV mặc định.
+   */
+  private async lockCandidateForCvMutation(
+    tx: Prisma.TransactionClient,
+    candidateId: string,
+  ): Promise<void> {
+    if (typeof tx.$queryRaw === 'function') {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${candidateId} FOR UPDATE`;
+    }
+  }
+
+  private resolveCvName(providedName: string | undefined, fallbackOriginalName: string): string {
+    if (providedName !== undefined) {
+      const trimmed = providedName.trim().normalize('NFC');
+      if (!trimmed) {
+        throw new BadRequestException('Tên CV không được để trống');
+      }
+      return trimmed;
+    }
+
+    const fallback = fallbackOriginalName.trim().normalize('NFC');
+    return fallback || `CV ${new Date().toLocaleDateString('vi-VN')}`;
+  }
 
   async upload(
     candidateId: string,
@@ -44,6 +71,7 @@ export class CvsService {
       file!.originalname,
       validated.extension,
     );
+    const cvName = this.resolveCvName(dto?.name, normalizedOriginalName);
 
     const uploadResult = await this.storageService.upload(
       {
@@ -56,17 +84,15 @@ export class CvsService {
     );
 
     try {
-      const cvName =
-        dto?.name?.trim().normalize('NFC') ||
-        normalizedOriginalName ||
-        `CV ${new Date().toLocaleDateString()}`;
-
       return await this.prisma.$transaction(async (tx) => {
-        const existingCvsCount = await tx.cv.count({
-          where: { candidateId },
+        await this.lockCandidateForCvMutation(tx, candidateId);
+
+        const existingDefaultCv = await tx.cv.findFirst({
+          where: { candidateId, isDefault: true },
+          select: { id: true },
         });
 
-        const shouldBeDefault = dto?.isDefault === true || existingCvsCount === 0;
+        const shouldBeDefault = dto?.isDefault === true || !existingDefaultCv;
 
         if (shouldBeDefault) {
           await tx.cv.updateMany({
@@ -152,20 +178,36 @@ export class CvsService {
   }
 
   async update(id: string, candidateId: string, dto: UpdateCvDto) {
-    const existing = await this.findOne(id, candidateId);
-
-    if (dto.isDefault === false && existing.isDefault) {
-      throw new BadRequestException(
-        'Luôn cần có một CV mặc định. Vui lòng chọn CV khác làm mặc định thay thế.',
-      );
-    }
-
-    const trimmedName = dto.name !== undefined ? dto.name.trim() : undefined;
-    if (trimmedName !== undefined && trimmedName.length === 0) {
-      throw new BadRequestException('Tên CV không được để trống');
+    let trimmedName: string | undefined;
+    if (dto.name !== undefined) {
+      trimmedName = dto.name.trim().normalize('NFC');
+      if (!trimmedName) {
+        throw new BadRequestException('Tên CV không được để trống');
+      }
     }
 
     return this.prisma.$transaction(async (tx) => {
+      await this.lockCandidateForCvMutation(tx, candidateId);
+
+      const currentCv = await tx.cv.findUnique({
+        where: { id },
+        select: { id: true, candidateId: true, isDefault: true },
+      });
+
+      if (!currentCv) {
+        throw new NotFoundException('Không tìm thấy thông tin CV');
+      }
+
+      if (currentCv.candidateId !== candidateId) {
+        throw new ForbiddenException('Bạn không có quyền truy cập CV này');
+      }
+
+      if (dto.isDefault === false && currentCv.isDefault) {
+        throw new BadRequestException(
+          'Không thể bỏ đặt mặc định trực tiếp. Vui lòng chọn một CV khác làm mặc định',
+        );
+      }
+
       if (dto.isDefault === true) {
         await tx.cv.updateMany({
           where: { candidateId, isDefault: true },
@@ -189,7 +231,15 @@ export class CvsService {
   }
 
   async delete(id: string, candidateId: string) {
-    const cv = await this.prisma.cv.findUnique({ where: { id } });
+    const cv = await this.prisma.cv.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        candidateId: true,
+        isDefault: true,
+        fileKey: true,
+      },
+    });
 
     if (!cv) {
       throw new NotFoundException('Không tìm thấy thông tin CV');
@@ -208,6 +258,8 @@ export class CvsService {
     }
 
     await this.prisma.$transaction(async (tx) => {
+      await this.lockCandidateForCvMutation(tx, candidateId);
+
       await tx.cv.delete({ where: { id } });
 
       if (cv.isDefault) {

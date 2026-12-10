@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useContext, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchPublicJobs } from '../api/jobs.api';
-import { ApplyJobModal } from '../components/ApplyJobModal';
+import { ApplyJobModal, type ApplyJobTarget } from '../components/common/ApplyJobModal';
 import { AppLink } from '../components/Router';
 import {
   ArrowUpRightIcon,
   BanknoteIcon,
   BriefcaseIcon,
   BuildingIcon,
+  CheckCircleIcon,
   ClockIcon,
   ExternalLinkIcon,
   GlobeIcon,
@@ -17,7 +18,7 @@ import {
   SlidersIcon,
   XIcon,
 } from '../components/ui/Icons';
-import { useAuth } from '../features/auth/auth-context';
+import { AuthContext } from '../features/auth/auth-context';
 import type {
   JobItem,
   JobLevel,
@@ -87,7 +88,7 @@ function JobDetailSkeleton() {
 export function JobsSearchPage() {
   const navigate = useNavigate();
   const routerLocation = useLocation();
-  const { user } = useAuth();
+  const auth = useContext(AuthContext);
   const [searchParams] = useSearchParams();
 
   const initialKeyword = searchParams.get('keyword') ?? '';
@@ -131,22 +132,38 @@ export function JobsSearchPage() {
 
   // Job đang được chọn trong Split-View (cột phải)
   const [selectedJobId, setSelectedJobId] = useState<string | null>(initialSelectedId);
-  const [applyModalJob, setApplyModalJob] = useState<JobItem | null>(null);
-  const [applyRoleNotice, setApplyRoleNotice] = useState<string | null>(null);
+  const [applyModalJob, setApplyModalJob] = useState<ApplyJobTarget | null>(null);
+  const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(() => new Set());
+  const [applyFeedback, setApplyFeedback] = useState<{
+    jobId: string;
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const handleOpenApply = (job: JobItem) => {
-    if (!user) {
-      void navigate('/login', {
-        state: { from: `${routerLocation.pathname}${routerLocation.search}` },
+    if (appliedJobIds.has(job.id)) return;
+    if (auth?.status === 'loading') return;
+
+    if (!auth?.user) {
+      navigate('/login', { state: { from: routerLocation } });
+      return;
+    }
+
+    if (auth.user.role !== 'CANDIDATE') {
+      setApplyFeedback({
+        jobId: job.id,
+        type: 'error',
+        text: 'Chỉ tài khoản Ứng viên mới có thể nộp hồ sơ ứng tuyển.',
       });
       return;
     }
-    if (user.role !== 'CANDIDATE') {
-      setApplyRoleNotice('Chỉ tài khoản Ứng viên mới có thể nộp hồ sơ ứng tuyển.');
-      return;
-    }
-    setApplyRoleNotice(null);
-    setApplyModalJob(job);
+
+    setApplyFeedback(null);
+    setApplyModalJob({
+      id: job.id,
+      title: job.title,
+      companyName: job.company?.name,
+    });
   };
 
   useEffect(() => {
@@ -806,10 +823,11 @@ export function JobsSearchPage() {
                   <div className="flex shrink-0 items-center gap-2">
                     <button
                       type="button"
+                      disabled={appliedJobIds.has(selectedJob.id)}
                       onClick={() => handleOpenApply(selectedJob)}
-                      className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-slate-900 px-5 text-sm font-semibold text-white transition-colors hover:bg-slate-800"
+                      className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-slate-900 px-5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      Ứng tuyển ngay
+                      {appliedJobIds.has(selectedJob.id) ? 'Đã ứng tuyển' : 'Ứng tuyển ngay'}
                     </button>
                     <AppLink
                       to={`/jobs/${selectedJob.id}`}
@@ -822,27 +840,40 @@ export function JobsSearchPage() {
                   </div>
                 </div>
 
-                {applyRoleNotice && (
-                  <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-900">
-                    <span>{applyRoleNotice}</span>
+                {applyFeedback && applyFeedback.jobId === selectedJob.id && (
+                  <div
+                    role={applyFeedback.type === 'error' ? 'alert' : 'status'}
+                    className={`mt-4 flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-xs ${
+                      applyFeedback.type === 'success'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                        : 'border-red-200 bg-red-50 text-red-900'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {applyFeedback.type === 'success' && (
+                        <CheckCircleIcon size={15} className="shrink-0 text-emerald-700" />
+                      )}
+                      <span>
+                        {applyFeedback.text}{' '}
+                        {applyFeedback.type === 'success' && (
+                          <AppLink
+                            to="/candidate/applications"
+                            className="font-semibold underline"
+                          >
+                            Xem lịch sử ứng tuyển
+                          </AppLink>
+                        )}
+                      </span>
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setApplyRoleNotice(null)}
-                      className="cursor-pointer rounded p-1 text-blue-700 hover:bg-blue-100"
+                      onClick={() => setApplyFeedback(null)}
+                      className="cursor-pointer rounded p-1 hover:bg-black/5"
                       aria-label="Đóng thông báo"
                     >
                       <XIcon size={14} />
                     </button>
                   </div>
-                )}
-
-                {applyModalJob && (
-                  <ApplyJobModal
-                    jobId={applyModalJob.id}
-                    jobTitle={applyModalJob.title}
-                    companyName={applyModalJob.company?.name}
-                    onClose={() => setApplyModalJob(null)}
-                  />
                 )}
               </div>
 
@@ -999,6 +1030,24 @@ export function JobsSearchPage() {
           )}
         </section>
       </div>
+
+      <ApplyJobModal
+        isOpen={!!applyModalJob}
+        job={applyModalJob}
+        onClose={() => setApplyModalJob(null)}
+        onSuccess={(_created, appliedJobId) => {
+          setAppliedJobIds((prev) => {
+            const next = new Set(prev);
+            next.add(appliedJobId);
+            return next;
+          });
+          setApplyFeedback({
+            jobId: appliedJobId,
+            type: 'success',
+            text: 'Đã nộp hồ sơ ứng tuyển thành công!',
+          });
+        }}
+      />
     </div>
   );
 }
