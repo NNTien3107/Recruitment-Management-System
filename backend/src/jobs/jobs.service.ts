@@ -4,12 +4,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { JobStatus, Prisma } from '@prisma/client';
+import { ApplicationStatus, JobStatus, Prisma } from '@prisma/client';
 import { buildPaginated } from '../common/utils/pagination';
+import { getStartOfVietnamDay } from '../common/utils/vietnam-date';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateJobDto } from './dto/create-job.dto';
 import { JobSort, QueryJobsDto } from './dto/query-jobs.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
+import { canTransitionJobStatus } from './utils/job-state-machine';
 
 @Injectable()
 export class JobsService {
@@ -40,6 +42,11 @@ export class JobsService {
       throw new BadRequestException('Mức lương tối thiểu không được lớn hơn mức lương tối đa');
     }
 
+    const initialStatus = dto.status ?? JobStatus.DRAFT;
+    if (initialStatus !== JobStatus.DRAFT && initialStatus !== JobStatus.PENDING) {
+      throw new BadRequestException('Trạng thái khởi tạo chỉ được là DRAFT hoặc PENDING');
+    }
+
     return this.prisma.job.create({
       data: {
         companyId: company.id,
@@ -53,7 +60,7 @@ export class JobsService {
         salaryMax: dto.salaryMax,
         jobType: dto.jobType,
         level: dto.level,
-        status: dto.status ?? JobStatus.DRAFT,
+        status: initialStatus,
         deadline: dto.deadline,
       },
       include: {
@@ -92,10 +99,10 @@ export class JobsService {
       throw new BadRequestException('Mức lương tối thiểu không được lớn hơn mức lương tối đa');
     }
 
-    const now = new Date();
+    const deadlineCutoff = getStartOfVietnamDay();
     const andConditions: Prisma.JobWhereInput[] = [
       {
-        OR: [{ deadline: null }, { deadline: { gte: now } }],
+        OR: [{ deadline: null }, { deadline: { gte: deadlineCutoff } }],
       },
     ];
 
@@ -166,12 +173,52 @@ export class JobsService {
   }
 
   async getRecruiterOverview(recruiterId: string) {
-    const jobCount = await this.prisma.job.count({
-      where: { deletedAt: null, company: { ownerId: recruiterId } },
+    const companyJobs = { deletedAt: null, company: { ownerId: recruiterId } };
+    const now = new Date();
+    const year = now.getUTCFullYear();
+    const month = now.getUTCMonth();
+    const start = new Date(Date.UTC(year, month - 5, 1)).toISOString().slice(0, 10);
+    const end = new Date(Date.UTC(year, month + 1, 1)).toISOString().slice(0, 10);
+    const countByStatus = this.prisma.application.groupBy({
+      by: ['status'],
+      where: { job: companyJobs },
+      _count: { _all: true },
     });
 
-    // Applications will supply this count once its tables are available.
-    return { jobCount, applicationCount: null };
+    const [jobCount, statuses, monthlyCounts] = await this.prisma.$transaction(
+      [
+        this.prisma.job.count({ where: companyJobs }),
+        countByStatus,
+        this.prisma.$queryRaw<{ month: string; count: bigint }[]>`
+          SELECT TO_CHAR(a."createdAt", 'YYYY-MM') AS "month", COUNT(*) AS "count"
+          FROM "applications" a
+          JOIN "jobs" j ON j."id" = a."jobId"
+          JOIN "companies" c ON c."id" = j."companyId"
+          WHERE c."ownerId" = ${recruiterId} AND j."deletedAt" IS NULL
+            AND a."createdAt" >= ${start}::date AND a."createdAt" < ${end}::date
+          GROUP BY 1
+        `,
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+
+    const statusCount = new Map(statuses.map(({ status, _count }) => [status, _count._all]));
+    const applicationsByStatus = Object.values(ApplicationStatus).map((status) => ({
+      status,
+      count: statusCount.get(status) ?? 0,
+    }));
+    const countByMonth = new Map(monthlyCounts.map((row) => [row.month, Number(row.count)]));
+    const applicationsByMonth = Array.from({ length: 6 }, (_, offset) => {
+      const key = new Date(Date.UTC(year, month - 5 + offset, 1)).toISOString().slice(0, 7);
+      return { month: key, count: countByMonth.get(key) ?? 0 };
+    });
+
+    return {
+      jobCount,
+      applicationCount: statuses.reduce((total, group) => total + group._count._all, 0),
+      applicationsByStatus,
+      applicationsByMonth,
+    };
   }
 
   /**
@@ -211,13 +258,13 @@ export class JobsService {
    * @param onlyApproved Nếu true, chỉ cho phép xem tin đã APPROVED và còn hạn (dành cho Guest/Candidate)
    */
   async findOne(id: string, onlyApproved = false) {
-    const now = new Date();
+    const deadlineCutoff = getStartOfVietnamDay();
     const where: Prisma.JobWhereInput = {
       id,
       deletedAt: null,
       ...(onlyApproved && {
         status: JobStatus.APPROVED,
-        OR: [{ deadline: null }, { deadline: { gte: now } }],
+        OR: [{ deadline: null }, { deadline: { gte: deadlineCutoff } }],
       }),
     };
 
@@ -280,7 +327,7 @@ export class JobsService {
     ];
     const isEditingImportant = importantFields.some((field) => dto[field] !== undefined);
 
-    let nextStatus = dto.status;
+    let nextStatus: JobStatus | undefined;
     let approvedAt = job.approvedAt;
 
     if (job.status === JobStatus.APPROVED && isEditingImportant) {
@@ -308,6 +355,43 @@ export class JobsService {
   }
 
   /**
+   * Gửi tin tuyển dụng chờ Admin duyệt (chỉ từ DRAFT hoặc REJECTED -> PENDING)
+   */
+  async submit(id: string, recruiterId: string) {
+    const job = await this.findOne(id);
+
+    if (job.company.ownerId !== recruiterId) {
+      throw new ForbiddenException('Bạn chỉ có quyền gửi duyệt tin tuyển dụng của công ty mình');
+    }
+
+    if (
+      (job.status !== JobStatus.DRAFT && job.status !== JobStatus.REJECTED) ||
+      !canTransitionJobStatus(job.status, JobStatus.PENDING)
+    ) {
+      throw new BadRequestException(
+        'Chỉ có thể gửi duyệt tin tuyển dụng đang ở trạng thái Bản nháp hoặc Bị từ chối',
+      );
+    }
+
+    return this.prisma.job.update({
+      where: { id },
+      data: {
+        status: JobStatus.PENDING,
+        rejectReason: null,
+      },
+      include: {
+        company: {
+          select: {
+            id: true,
+            name: true,
+            logoUrl: true,
+          },
+        },
+      },
+    });
+  }
+
+  /**
    * Đóng tin tuyển dụng (UC15, Quyền sở hữu)
    */
   async close(id: string, recruiterId: string) {
@@ -315,6 +399,10 @@ export class JobsService {
 
     if (job.company.ownerId !== recruiterId) {
       throw new ForbiddenException('Bạn chỉ có quyền đóng tin tuyển dụng của công ty mình');
+    }
+
+    if (!canTransitionJobStatus(job.status, JobStatus.CLOSED)) {
+      throw new BadRequestException('Tin tuyển dụng đã được đóng trước đó');
     }
 
     return this.prisma.job.update({

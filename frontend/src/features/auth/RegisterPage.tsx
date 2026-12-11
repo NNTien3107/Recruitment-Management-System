@@ -99,7 +99,7 @@ export function RegisterPage() {
           {...register('confirmPassword')}
         />
         <Select label="Bạn là" error={errors.role?.message} {...register('role')}>
-          <option value="CANDIDATE">Ứng viên (tìm việc)</option>
+          <option value="CANDIDATE">Ứng viên</option>
           <option value="RECRUITER">Nhà tuyển dụng</option>
         </Select>
         <FormError message={serverError} />

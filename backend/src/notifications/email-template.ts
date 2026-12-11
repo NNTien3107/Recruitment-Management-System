@@ -1,29 +1,86 @@
 import { NotificationEvent } from './notification-events';
 
+const statusLabels: Readonly<Partial<Record<string, string>>> = {
+  APPLIED: 'Đã nộp',
+  REVIEWING: 'Đang xem xét',
+  INTERVIEW_SCHEDULED: 'Đã lên lịch phỏng vấn',
+  OFFERED: 'Đã gửi lời mời nhận việc',
+  ACCEPTED: 'Đã chấp nhận',
+  REJECTED: 'Đã từ chối',
+  WITHDRAWN: 'Đã rút đơn',
+};
+
+const interviewCopy = {
+  INTERVIEW_SCHEDULED: {
+    subject: 'Thư mời phỏng vấn',
+    introduction: 'Chúng tôi trân trọng mời Quý ứng viên tham gia buổi phỏng vấn.',
+    timeLabel: 'Thời gian phỏng vấn',
+    closing: 'Vui lòng tham dự theo thời gian và địa điểm hoặc liên kết nêu trên.',
+  },
+  INTERVIEW_RESCHEDULED: {
+    subject: 'Thông báo thay đổi lịch phỏng vấn',
+    introduction: 'Chúng tôi xin thông báo lịch phỏng vấn của Quý ứng viên đã được cập nhật.',
+    timeLabel: 'Thời gian phỏng vấn mới',
+    closing: 'Vui lòng tham dự theo thông tin đã cập nhật. Chúng tôi xin lỗi vì sự bất tiện.',
+  },
+  INTERVIEW_CANCELLED: {
+    subject: 'Thông báo hủy lịch phỏng vấn',
+    introduction: 'Chúng tôi xin thông báo buổi phỏng vấn dưới đây đã được hủy.',
+    timeLabel: 'Thời gian đã hẹn',
+    closing: 'Chúng tôi xin lỗi vì sự bất tiện và cảm ơn Quý ứng viên đã dành thời gian sắp xếp.',
+  },
+};
+
 export function renderEmail(fullName: string, event: NotificationEvent) {
-  const greeting = `Chào ${fullName},`;
+  const greeting = `Kính gửi ${fullName},`;
+  const signature = 'Trân trọng,\nHệ thống Quản lý Tuyển dụng';
+
   if (event.type === 'APPLICATION_STATUS_CHANGED') {
     const { jobTitle, previousStatus, status } = event.payload;
+    const previousLabel = statusLabels[previousStatus] ?? previousStatus;
+    const currentLabel = statusLabels[status] ?? status;
+    const closing =
+      status === 'REJECTED'
+        ? 'Cảm ơn Quý ứng viên đã quan tâm và dành thời gian nộp hồ sơ.'
+        : 'Quý ứng viên có thể theo dõi tiến độ tại mục Lịch sử ứng tuyển trên hệ thống.';
     return {
       subject: 'Cập nhật trạng thái hồ sơ ứng tuyển',
-      text: `${greeting}\n\nHồ sơ ứng tuyển vị trí ${jobTitle} đã chuyển từ ${previousStatus} sang ${status}.`,
+      text: [
+        greeting,
+        `Chúng tôi xin thông báo hồ sơ ứng tuyển của Quý ứng viên cho vị trí ${jobTitle} đã chuyển từ “${previousLabel}” sang “${currentLabel}”.`,
+        closing,
+        signature,
+      ].join('\n\n'),
+    };
+  }
+  if (event.type === 'APPLICATION_WITHDRAWN') {
+    const { candidateName, jobTitle, reason } = event.payload;
+    const reasonLine = reason ? `\nLý do rút đơn: ${reason}` : '';
+    return {
+      subject: 'Ứng viên đã rút đơn ứng tuyển',
+      text: `Chào ${fullName},\n\nỨng viên ${candidateName} đã rút đơn ứng tuyển vị trí ${jobTitle}.${reasonLine}`,
     };
   }
 
-  const subjects = {
-    INTERVIEW_SCHEDULED: 'Lịch phỏng vấn mới',
-    INTERVIEW_RESCHEDULED: 'Lịch phỏng vấn đã thay đổi',
-    INTERVIEW_CANCELLED: 'Lịch phỏng vấn đã hủy',
-  };
   const { jobTitle, scheduledAt, location } = event.payload;
   const time = new Intl.DateTimeFormat('vi-VN', {
     dateStyle: 'full',
     timeStyle: 'short',
     timeZone: 'UTC',
   }).format(new Date(scheduledAt));
-  const subject = subjects[event.type];
+  const { subject, introduction, timeLabel, closing } = interviewCopy[event.type];
   return {
     subject,
-    text: `${greeting}\n\n${subject} cho vị trí ${jobTitle}.\nThời gian: ${time} (UTC)\nĐịa điểm hoặc liên kết: ${location}`,
+    text: [
+      greeting,
+      introduction,
+      [
+        `Vị trí ứng tuyển: ${jobTitle}`,
+        `${timeLabel}: ${time} (UTC)`,
+        `Địa điểm hoặc liên kết phỏng vấn: ${location}`,
+      ].join('\n'),
+      closing,
+      signature,
+    ].join('\n\n'),
   };
 }

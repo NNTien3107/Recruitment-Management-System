@@ -5,8 +5,10 @@ import {
   createJob,
   deleteJob,
   fetchRecruiterJobs,
+  submitJob,
   updateJob,
   type CreateJobPayload,
+  type UpdateJobPayload,
 } from '../api/jobs.api';
 import { Pagination } from '../components/Pagination';
 import { AppLink } from '../components/Router';
@@ -27,7 +29,6 @@ import {
   JOB_TYPE_LABELS,
   LOCATION_OPTIONS,
 } from '../utils/formatters';
-import { getStoredRecruiterId } from '../utils/recruiter-context';
 
 const SUGGESTED_SKILLS = [
   'NodeJS',
@@ -75,7 +76,10 @@ function toDateInputValue(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toISOString().slice(0, 10);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 function jobToFormState(job: JobItem): JobFormState {
@@ -97,7 +101,7 @@ function jobToFormState(job: JobItem): JobFormState {
 
 export function RecruiterJobsPage() {
   const { user } = useAuth();
-  const ownerId = user?.id ?? getStoredRecruiterId();
+  const ownerId = user?.id ?? '';
   const [company, setCompany] = useState<CompanyDetail | null>(null);
   const [checkingCompany, setCheckingCompany] = useState<boolean>(false);
 
@@ -134,7 +138,6 @@ export function RecruiterJobsPage() {
   // Thông báo
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [candidateTodoJob, setCandidateTodoJob] = useState<JobItem | null>(null);
 
   // 1. Kiểm tra công ty của Recruiter (BR-04)
   useEffect(() => {
@@ -270,7 +273,7 @@ export function RecruiterJobsPage() {
       salaryMax: maxVal,
       jobType: form.jobType,
       level: form.level,
-      deadline: form.deadline ? new Date(form.deadline).toISOString() : undefined,
+      deadline: form.deadline ? new Date(`${form.deadline}T23:59:59.999`).toISOString() : undefined,
     };
 
     setSaving(true);
@@ -288,15 +291,57 @@ export function RecruiterJobsPage() {
         );
       } else if (formMode === 'edit' && editingJob) {
         const wasApproved = editingJob.status === 'APPROVED';
-        const updated = await updateJob(editingJob.id, {
-          ...basePayload,
-          ...(editingJob.status === 'DRAFT' || editingJob.status === 'REJECTED'
-            ? { status: form.initialStatus }
-            : {}),
-        });
+        const diffPayload: UpdateJobPayload = {};
+
+        const trimmedTitle = form.title.trim();
+        if (trimmedTitle !== editingJob.title) diffPayload.title = trimmedTitle;
+
+        const trimmedDesc = form.description.trim();
+        if (trimmedDesc !== editingJob.description) diffPayload.description = trimmedDesc;
+
+        const nextReq = form.requirements.trim() || null;
+        if (nextReq !== (editingJob.requirements ?? null)) diffPayload.requirements = nextReq;
+
+        const nextBen = form.benefits.trim() || null;
+        if (nextBen !== (editingJob.benefits ?? null)) diffPayload.benefits = nextBen;
+
+        const trimmedLoc = form.location.trim();
+        if (trimmedLoc !== editingJob.location) diffPayload.location = trimmedLoc;
+
+        const skillsChanged =
+          skillsArray.length !== editingJob.skills.length ||
+          skillsArray.some((s, idx) => s !== editingJob.skills[idx]);
+        if (skillsChanged) diffPayload.skills = skillsArray;
+
+        const nextMin = minVal ?? null;
+        if (nextMin !== (editingJob.salaryMin ?? null)) diffPayload.salaryMin = nextMin;
+
+        const nextMax = maxVal ?? null;
+        if (nextMax !== (editingJob.salaryMax ?? null)) diffPayload.salaryMax = nextMax;
+
+        if (form.jobType !== editingJob.jobType) diffPayload.jobType = form.jobType;
+        if (form.level !== editingJob.level) diffPayload.level = form.level;
+
+        const prevDeadlineDate = toDateInputValue(editingJob.deadline);
+        if (form.deadline !== prevDeadlineDate) {
+          diffPayload.deadline = form.deadline
+            ? new Date(`${form.deadline}T23:59:59.999`).toISOString()
+            : null;
+        }
+
+        let updated: JobItem = editingJob;
+        if (Object.keys(diffPayload).length > 0) {
+          updated = await updateJob(editingJob.id, diffPayload);
+        }
+        if (
+          (editingJob.status === 'DRAFT' || editingJob.status === 'REJECTED') &&
+          form.initialStatus === 'PENDING'
+        ) {
+          updated = await submitJob(editingJob.id);
+        }
         if (wasApproved && updated.status === 'PENDING') {
           setSuccessMsg(
-            'Đã cập nhật tin tuyển dụng! Theo quy tắc BR-08, tin đã tự động chuyển về trạng thái Chờ duyệt (PENDING) để Admin thẩm định lại.',
+            'Đã cập nhật tin tuyển dụng! Tin đã chuyển về trạng thái Chờ duyệt để quản trị viên xét duyệt lại.',
           );
         } else {
           setSuccessMsg('Đã cập nhật thông tin tin tuyển dụng thành công!');
@@ -317,8 +362,8 @@ export function RecruiterJobsPage() {
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      await updateJob(job.id, { status: 'PENDING' });
-      setSuccessMsg(`Đã gửi tin "${job.title}" sang trạng thái Chờ duyệt (PENDING)!`);
+      await submitJob(job.id);
+      setSuccessMsg(`Đã gửi tin "${job.title}" sang trạng thái Chờ duyệt!`);
       setReloadKey((k) => k + 1);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Không thể gửi duyệt tin tuyển dụng');
@@ -335,13 +380,11 @@ export function RecruiterJobsPage() {
       if (confirmAction.type === 'close') {
         await closeJob(confirmAction.job.id);
         setSuccessMsg(
-          `Đã đóng tin tuyển dụng "${confirmAction.job.title}" (UC15 - Ngừng nhận hồ sơ).`,
+          `Đã đóng tin tuyển dụng "${confirmAction.job.title}". Tin đã ngừng nhận hồ sơ.`,
         );
       } else {
         await deleteJob(confirmAction.job.id);
-        setSuccessMsg(
-          `Đã xóa mềm tin tuyển dụng "${confirmAction.job.title}" (BR-05 - Bảo toàn lịch sử ứng tuyển).`,
-        );
+        setSuccessMsg(`Đã xóa tin tuyển dụng "${confirmAction.job.title}".`);
       }
       setConfirmAction(null);
       setReloadKey((k) => k + 1);
@@ -379,10 +422,10 @@ export function RecruiterJobsPage() {
       <div className="rms-container rms-page-section">
         <div className="rms-page-header">
           <div>
-            <h1 className="rms-page-title">Quản lý tin tuyển dụng (UC14 · UC15)</h1>
+            <h1 className="rms-page-title">Quản lý tin tuyển dụng</h1>
             <p className="rms-muted">
               {company
-                ? `Doanh nghiệp: ${company.name} — Tạo mới, chỉnh sửa, đóng hoặc xóa mềm các tin tuyển dụng của công ty`
+                ? `Doanh nghiệp: ${company.name} — Tạo mới, chỉnh sửa, đóng hoặc xóa các tin tuyển dụng của công ty`
                 : 'Quản lý toàn bộ các vị trí tuyển dụng thuộc doanh nghiệp của bạn'}
             </p>
           </div>
@@ -429,55 +472,31 @@ export function RecruiterJobsPage() {
           </div>
         )}
 
-        {candidateTodoJob && (
-          <div className="rms-alert rms-alert-info" role="status">
-            <div>
-              {/* TODO: Điều hướng sang trang danh sách ứng viên (UC16 - Oanh) */}
-              <strong>Thông báo tích hợp (UC16):</strong> Trang xem danh sách ứng viên nộp vào tin{' '}
-              <strong>&ldquo;{candidateTodoJob.title}&rdquo;</strong> thuộc module{' '}
-              <code>Applications</code> (do Oanh phụ trách) đang chờ tích hợp.
-            </div>
-            <button
-              type="button"
-              className="rms-btn rms-btn-outline rms-btn-sm"
-              onClick={() => setCandidateTodoJob(null)}
-            >
-              Đã hiểu
-            </button>
-          </div>
-        )}
-
         {!ownerId ? (
           <div className="rms-empty-state">
-            <h2>Chưa chọn tài khoản Nhà tuyển dụng (Recruiter)</h2>
-            <p>
-              Hãy chọn một tài khoản Recruiter từ danh sách trên thanh <strong>DEV MODE</strong>{' '}
-              phía trên để quản lý tin tuyển dụng.
-            </p>
+            <h2>Chưa đăng nhập tài khoản Nhà tuyển dụng</h2>
+            <p>Vui lòng đăng nhập bằng tài khoản Nhà tuyển dụng để quản lý tin tuyển dụng.</p>
           </div>
         ) : checkingCompany ? (
           <div className="rms-loading-state">Đang kiểm tra thông tin công ty...</div>
         ) : !company ? (
-          /* Cảnh báo BR-04: Chưa có thông tin công ty */
           <div className="rms-empty-state rms-br04-warning">
-            <div className="rms-br04-badge">Quy tắc nghiệp vụ BR-04</div>
-            <h2>Bạn cần tạo thông tin công ty trước khi đăng tin tuyển dụng</h2>
+            <div className="rms-br04-badge">Yêu cầu hoàn thiện hồ sơ</div>
+            <h2>Bạn cần tạo hồ sơ công ty trước khi đăng tin tuyển dụng</h2>
             <p>
-              Tài khoản Recruiter hiện tại chưa thiết lập hồ sơ công ty. Theo quy định{' '}
-              <strong>BR-04</strong>, nhà tuyển dụng bắt buộc phải có thông tin công ty hợp lệ trước
-              khi tạo tin tuyển dụng mới.
+              Tài khoản của bạn chưa thiết lập thông tin doanh nghiệp. Vui lòng tạo hồ sơ công ty
+              trước khi đăng tin tuyển dụng mới.
             </p>
             <AppLink to="/recruiter/company" className="rms-btn rms-btn-primary rms-btn-lg">
-              → Đi tới trang Tạo hồ sơ công ty (UC13)
+              Tạo hồ sơ công ty ngay
             </AppLink>
           </div>
         ) : formMode !== 'closed' ? (
-          /* Form Tạo mới / Chỉnh sửa tin tuyển dụng (UC14 & BR-08) */
           <div className="rms-card">
             <div className="rms-form-card-header">
               <h2 className="rms-section-title" style={{ marginBottom: 0, borderBottom: 'none' }}>
                 {formMode === 'create'
-                  ? 'Tạo tin tuyển dụng mới (UC14)'
+                  ? 'Tạo tin tuyển dụng mới'
                   : `Chỉnh sửa tin tuyển dụng: ${editingJob?.title}`}
               </h2>
               <button
@@ -492,11 +511,11 @@ export function RecruiterJobsPage() {
             {formMode === 'edit' && editingJob?.status === 'APPROVED' && (
               <div className="rms-alert rms-alert-warning" role="note">
                 <div>
-                  <strong>⚠️ Lưu ý theo quy tắc BR-08:</strong> Tin tuyển dụng này đang ở trạng thái{' '}
-                  <strong>Đã duyệt (APPROVED)</strong>. Nếu bạn chỉnh sửa các nội dung quan trọng
-                  (tiêu đề, mô tả, yêu cầu, quyền lợi, địa điểm, kỹ năng, mức lương, hình thức, cấp
-                  bậc), tin sẽ tự động chuyển về trạng thái <strong>Chờ duyệt (PENDING)</strong> để
-                  Admin kiểm duyệt lại.
+                  <strong>Lưu ý:</strong> Tin tuyển dụng này đang ở trạng thái{' '}
+                  <strong>Đã duyệt</strong>. Nếu bạn chỉnh sửa các nội dung quan trọng (tiêu đề, mô
+                  tả, yêu cầu, quyền lợi, địa điểm, kỹ năng, mức lương, hình thức, cấp bậc), tin sẽ
+                  tự động chuyển về trạng thái <strong>Chờ duyệt</strong> để quản trị viên xét duyệt
+                  lại.
                 </div>
               </div>
             )}
@@ -846,7 +865,7 @@ export function RecruiterJobsPage() {
 
                         {job.status === 'REJECTED' && job.rejectReason && (
                           <div className="rms-reject-reason-box">
-                            <strong>Lý do Admin từ chối (UC23):</strong> {job.rejectReason}
+                            <strong>Lý do từ chối:</strong> {job.rejectReason}
                           </div>
                         )}
 
@@ -876,14 +895,12 @@ export function RecruiterJobsPage() {
                           </div>
 
                           <div className="rms-recruiter-job-actions">
-                            {/* TODO: Điều hướng sang trang danh sách ứng viên (UC16 - Oanh) */}
-                            <button
-                              type="button"
+                            <AppLink
+                              to={`/recruiter/applicants?jobId=${encodeURIComponent(job.id)}`}
                               className="rms-btn rms-btn-outline rms-btn-sm"
-                              onClick={() => setCandidateTodoJob(job)}
                             >
-                              👥 Xem ứng viên
-                            </button>
+                              Xem ứng viên
+                            </AppLink>
 
                             {(job.status === 'DRAFT' || job.status === 'REJECTED') && (
                               <button
@@ -940,22 +957,21 @@ export function RecruiterJobsPage() {
           <div className="rms-modal">
             <h3 className="rms-modal-title">
               {confirmAction.type === 'close'
-                ? 'Xác nhận đóng tin tuyển dụng (UC15)'
-                : 'Xác nhận xóa mềm tin tuyển dụng (BR-05)'}
+                ? 'Xác nhận đóng tin tuyển dụng'
+                : 'Xác nhận xóa tin tuyển dụng'}
             </h3>
             <p className="rms-modal-body">
               {confirmAction.type === 'close' ? (
                 <>
                   Bạn có chắc chắn muốn đóng tin{' '}
                   <strong>&ldquo;{confirmAction.job.title}&rdquo;</strong>? Tin sau khi đóng sẽ
-                  chuyển sang trạng thái <code>CLOSED</code> và ngừng nhận hồ sơ ứng tuyển mới.
+                  ngừng nhận hồ sơ ứng tuyển mới.
                 </>
               ) : (
                 <>
                   Bạn có chắc chắn muốn xóa tin{' '}
-                  <strong>&ldquo;{confirmAction.job.title}&rdquo;</strong>? Theo quy tắc{' '}
-                  <strong>BR-05</strong>, hệ thống sẽ thực hiện <strong>xóa mềm</strong> (
-                  <code>deletedAt</code>) để bảo toàn lịch sử đơn ứng tuyển liên quan.
+                  <strong>&ldquo;{confirmAction.job.title}&rdquo;</strong>? Tin tuyển dụng sẽ bị ẩn
+                  khỏi hệ thống nhưng lịch sử ứng tuyển trước đó vẫn được lưu trữ.
                 </>
               )}
             </p>

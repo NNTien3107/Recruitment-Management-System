@@ -28,7 +28,7 @@ export class CompaniesService {
       throw new NotFoundException('Không tìm thấy tài khoản người sở hữu');
     }
 
-    if (owner.role !== Role.RECRUITER && owner.role !== Role.ADMIN) {
+    if (owner.role !== Role.RECRUITER) {
       throw new ForbiddenException('Chỉ tài khoản Recruiter mới có thể tạo công ty');
     }
 
@@ -106,17 +106,11 @@ export class CompaniesService {
     const company = await this.prisma.company.findUnique({
       where: { id },
       include: {
-        owner: {
-          select: {
-            id: true,
-            email: true,
-            fullName: true,
-          },
-        },
         jobs: {
           where: {
             status: 'APPROVED',
             deletedAt: null,
+            OR: [{ deadline: null }, { deadline: { gte: new Date() } }],
           },
           orderBy: { createdAt: 'desc' },
           take: 10,

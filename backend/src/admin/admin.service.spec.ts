@@ -25,6 +25,7 @@ describe('AdminService', () => {
       findFirst: jest.fn(),
       update: jest.fn(),
     },
+    application: { count: jest.fn() },
     $transaction: jest.fn(),
   };
 
@@ -47,15 +48,16 @@ describe('AdminService', () => {
   });
 
   it('returns system-wide counts and excludes soft-deleted jobs', async () => {
-    prisma.$transaction.mockResolvedValue([5, 2]);
+    prisma.$transaction.mockResolvedValue([5, 2, 6]);
 
     await expect(service.getDashboard()).resolves.toEqual({
       userCount: 5,
       jobCount: 2,
-      applicationCount: null,
+      applicationCount: 6,
     });
     expect(prisma.user.count).toHaveBeenCalledWith();
     expect(prisma.job.count).toHaveBeenCalledWith({ where: { deletedAt: null } });
+    expect(prisma.application.count).toHaveBeenCalledWith();
   });
 
   describe('findAllUsers (UC21, FR-31)', () => {

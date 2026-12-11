@@ -4,10 +4,19 @@ import { PrismaClient } from '@prisma/client';
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
+    if (process.env.SKIP_DATABASE_CONNECT === 'true') {
+      console.log('Database connection skipped (development mode)');
+      return;
+    }
+
     await this.$connect();
   }
 
   async onModuleDestroy() {
+    if (process.env.SKIP_DATABASE_CONNECT === 'true') {
+      return;
+    }
+
     await this.$disconnect();
   }
 }

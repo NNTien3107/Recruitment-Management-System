@@ -54,7 +54,7 @@ describe(NotificationEmailWorker.name, () => {
     });
     expect(send).toHaveBeenCalledWith(
       notification.user.email,
-      'Lịch phỏng vấn mới',
+      'Thư mời phỏng vấn',
       expect.stringMatching(/04:00.*\(UTC\)/),
     );
     expect(updateMany).toHaveBeenLastCalledWith({
@@ -89,5 +89,37 @@ describe(NotificationEmailWorker.name, () => {
         emailNextAttemptAt: delay === null ? null : new Date(now.getTime() + delay),
       },
     });
+  });
+
+  it('renders and sends APPLICATION_WITHDRAWN email to recruiter with candidate name and reason (M2)', async () => {
+    findMany.mockResolvedValueOnce([
+      {
+        id: 'notif-withdrawn-1',
+        type: 'APPLICATION_WITHDRAWN',
+        payload: {
+          jobTitle: 'Senior Backend Engineer',
+          candidateName: 'Trần Minh Khôi',
+          reason: 'Đã nhận được lời mời làm việc khác',
+        },
+        user: { email: 'recruiter@example.com', fullName: 'Nhà Tuyển Dụng' },
+        emailAttempts: 0,
+        emailNextAttemptAt: now,
+      },
+    ]);
+
+    await worker.deliverPending();
+
+    expect(send).toHaveBeenCalledWith(
+      'recruiter@example.com',
+      'Ứng viên đã rút đơn ứng tuyển',
+      expect.stringContaining(
+        'Ứng viên Trần Minh Khôi đã rút đơn ứng tuyển vị trí Senior Backend Engineer.',
+      ),
+    );
+    expect(send).toHaveBeenCalledWith(
+      'recruiter@example.com',
+      'Ứng viên đã rút đơn ứng tuyển',
+      expect.stringContaining('Lý do rút đơn: Đã nhận được lời mời làm việc khác'),
+    );
   });
 });

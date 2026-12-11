@@ -211,11 +211,11 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
     try {
       if (targetUser.isLocked) {
         await unlockAdminUser(targetUser.id);
-        setSuccessMsg(`Đã mở khóa tài khoản "${targetUser.email}" (UC22).`);
+        setSuccessMsg(`Đã mở khóa tài khoản "${targetUser.email}".`);
       } else {
         await lockAdminUser(targetUser.id);
         setSuccessMsg(
-          `Đã khóa tài khoản "${targetUser.email}" và thu hồi toàn bộ Refresh Token của tài khoản này (UC22, BR-06).`,
+          `Đã khóa tài khoản "${targetUser.email}" và đăng xuất các phiên đang hoạt động.`,
         );
       }
       setUsersReloadKey((k) => k + 1);
@@ -247,11 +247,8 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
       <div className="rms-container rms-page-section">
         <div className="rms-page-header">
           <div>
-            <h1 className="rms-page-title">Bảng điều khiển Quản trị viên (Admin)</h1>
-            <p className="rms-muted">
-              Kiểm duyệt tin tuyển dụng (UC23) và Quản lý, khóa/mở khóa tài khoản người dùng (UC21 ·
-              UC22 · BR-06)
-            </p>
+            <h1 className="rms-page-title">Quản trị hệ thống</h1>
+            <p className="rms-muted">Kiểm duyệt tin tuyển dụng và quản lý tài khoản người dùng</p>
           </div>
 
           <div className="rms-header-actions">
@@ -264,7 +261,7 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
                 setSuccessMsg(null);
               }}
             >
-              📋 Duyệt tin tuyển dụng (UC23)
+              Duyệt tin tuyển dụng
             </button>
             <button
               type="button"
@@ -275,7 +272,7 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
                 setSuccessMsg(null);
               }}
             >
-              👥 Quản lý người dùng (UC21 · UC22)
+              Quản lý người dùng
             </button>
           </div>
         </div>

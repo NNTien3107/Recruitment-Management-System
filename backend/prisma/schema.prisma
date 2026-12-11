@@ -25,6 +25,10 @@ model User {
   refreshTokens RefreshToken[]
   company       Company? // chỉ Recruiter mới có (1-1)
   notifications Notification[]
+  candidateProfile CandidateProfile?
+  cvs              Cv[]
+  applications     Application[]              @relation("CandidateApplications")
+  statusChanges    ApplicationStatusHistory[]
 
   @@map("users")
 }
@@ -99,6 +103,7 @@ model Job {
   updatedAt    DateTime  @updatedAt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  applications Application[]
 
   @@index([companyId])
   @@index([status, deletedAt, createdAt]) // danh sách công khai
@@ -128,6 +133,7 @@ model RefreshToken {
 
 enum NotificationType {
   APPLICATION_STATUS_CHANGED
+  APPLICATION_WITHDRAWN
   INTERVIEW_SCHEDULED
   INTERVIEW_RESCHEDULED
   INTERVIEW_CANCELLED
@@ -148,4 +154,100 @@ model Notification {
   @@index([userId, createdAt])
   @@index([emailNextAttemptAt])
   @@map("notifications")
+}
+
+// ===================== Candidate, CV & Applications (Oanh) =====================
+
+enum ApplicationStatus {
+  APPLIED
+  REVIEWING
+  INTERVIEW_SCHEDULED
+  OFFERED
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+model CandidateProfile {
+  id         String   @id @default(uuid())
+  userId     String   @unique
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phone      String?
+  address    String?
+  title      String?
+  bio        String?
+  skills     String[] @default([])
+  experience Json?
+  education  Json?
+  avatarUrl  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("candidate_profiles")
+}
+
+model Cv {
+  id           String   @id @default(uuid())
+  candidateId  String
+  candidate    User     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  name         String
+  fileKey      String
+  originalName String
+  mimeType     String
+  fileSize     Int
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  applications Application[]
+
+  @@map("cvs")
+}
+
+model Application {
+  id          String            @id @default(uuid())
+  candidateId String
+  candidate   User              @relation("CandidateApplications", fields: [candidateId], references: [id], onDelete: Cascade)
+  jobId       String
+  job         Job               @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  cvId        String
+  cv          Cv                @relation(fields: [cvId], references: [id], onDelete: Restrict)
+  coverLetter String?
+  status      ApplicationStatus @default(APPLIED)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  statusHistory ApplicationStatusHistory[]
+  interviews    Interview[]
+
+  @@unique([candidateId, jobId]) // BR-02
+  @@map("applications")
+}
+
+model ApplicationStatusHistory {
+  id            String             @id @default(uuid())
+  applicationId String
+  application   Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  fromStatus    ApplicationStatus?
+  toStatus      ApplicationStatus
+  changedById   String
+  changedBy     User               @relation(fields: [changedById], references: [id], onDelete: Cascade)
+  note          String?
+  createdAt     DateTime           @default(now())
+
+  @@map("application_status_histories")
+}
+
+model Interview {
+  id            String      @id @default(uuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  scheduledAt   DateTime    @db.Timestamptz(3)
+  location      String
+  cancelledAt   DateTime?   @db.Timestamptz(3)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([applicationId, scheduledAt])
+  @@map("interviews")
 }
