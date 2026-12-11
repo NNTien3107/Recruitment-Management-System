@@ -101,6 +101,112 @@ interface VnwSearchResponse {
   data?: VnwJobItem[];
 }
 
+interface TopDevCompany {
+  id?: number;
+  display_name?: string;
+  image_logo?: string;
+  website?: string;
+  tagline?: string;
+  num_employees?: string;
+  industries_str?: string;
+  detail_url?: string;
+  addresses?: {
+    address_short_region_list?: string;
+    address_region_list?: string;
+    full_addresses?: string[];
+  };
+}
+
+interface TopDevSalary {
+  min_filter?: number;
+  max_filter?: number;
+  is_negotiable?: string | number;
+  currency?: string;
+}
+
+interface TopDevJobItem {
+  id: number;
+  title: string;
+  content?: string;
+  responsibilities?: string;
+  requirements_arr?: Array<{ value?: string; label?: string } | string>;
+  benefits?: Array<{ value?: string; name?: string } | string>;
+  skills_arr?: string[];
+  job_types_str?: string;
+  job_levels_str?: string;
+  salary?: TopDevSalary;
+  company?: TopDevCompany;
+  addresses?: {
+    address_short_region_list?: string;
+    address_region_list?: string;
+    full_addresses?: string[];
+  };
+  published?: {
+    date?: string;
+  };
+  expired_at?: string;
+}
+
+interface TopDevSearchResponse {
+  data?: TopDevJobItem[];
+}
+
+interface RemotiveJobItem {
+  id: number;
+  title: string;
+  company_name: string;
+  company_logo?: string;
+  category?: string;
+  tags?: string[];
+  job_type?: string;
+  publication_date?: string;
+  candidate_required_location?: string;
+  salary?: string;
+  description?: string;
+  url?: string;
+}
+
+interface RemotiveResponse {
+  jobs?: RemotiveJobItem[];
+}
+
+interface ArbeitnowJobItem {
+  slug: string;
+  company_name: string;
+  title: string;
+  description?: string;
+  remote?: boolean;
+  url?: string;
+  tags?: string[];
+  job_types?: string[];
+  location?: string;
+  created_at?: number;
+}
+
+interface ArbeitnowResponse {
+  data?: ArbeitnowJobItem[];
+}
+
+type CrawlSource = 'vietnamworks' | 'topdev' | 'remotive' | 'arbeitnow';
+const VALID_SOURCES: readonly CrawlSource[] = ['vietnamworks', 'topdev', 'remotive', 'arbeitnow'];
+
+const TOPDEV_SEARCH_QUERIES = [
+  'Backend',
+  'Frontend',
+  'Fullstack',
+  'Software Engineer',
+  'DevOps',
+  'Mobile',
+  'Data Engineer',
+  'QA Tester',
+  'NodeJS',
+  'Java',
+  'Python',
+  'React',
+];
+
+const REMOTIVE_CATEGORIES = ['software-dev', 'devops', 'data', 'qa'];
+
 const IT_SEARCH_QUERIES = [
   'Software Engineer',
   'Backend Developer',
@@ -134,20 +240,73 @@ function deterministicUuid(seed: string): string {
   ].join('-');
 }
 
-function stripHtml(raw?: string | null): string {
+const HTML_NAMED_ENTITIES: Record<string, string> = {
+  nbsp: ' ',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  ndash: '–',
+  mdash: '—',
+  bull: '•',
+  aacute: 'á',
+  agrave: 'à',
+  acirc: 'â',
+  atilde: 'ã',
+  eacute: 'é',
+  egrave: 'è',
+  ecirc: 'ê',
+  iacute: 'í',
+  igrave: 'ì',
+  oacute: 'ó',
+  ograve: 'ò',
+  ocirc: 'ô',
+  otilde: 'õ',
+  uacute: 'ú',
+  ugrave: 'ù',
+  yacute: 'ý',
+  Aacute: 'Á',
+  Agrave: 'À',
+  Acirc: 'Â',
+  Atilde: 'Ã',
+  Eacute: 'É',
+  Egrave: 'È',
+  Ecirc: 'Ê',
+  Iacute: 'Í',
+  Igrave: 'Ì',
+  Oacute: 'Ó',
+  Ograve: 'Ò',
+  Ocirc: 'Ô',
+  Otilde: 'Õ',
+  Uacute: 'Ú',
+  Ugrave: 'Ù',
+  Yacute: 'Ý',
+};
+
+function stripHtml(raw?: unknown): string {
   if (!raw) return '';
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => stripHtml(item))
+      .filter(Boolean)
+      .join('\n');
+  }
+  if (typeof raw !== 'string') {
+    if (typeof raw === 'object' && 'value' in raw) {
+      return stripHtml((raw as { value?: unknown }).value);
+    }
+    return '';
+  }
   return raw
     .replace(/<\s*br\s*\/?>/gi, '\n')
     .replace(/<\/\s*p\s*>/gi, '\n')
     .replace(/<\s*li[^>]*>/gi, '\n• ')
     .replace(/<\/\s*li\s*>/gi, '')
     .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&([a-zA-Z]+);/g, (match, name: string) => HTML_NAMED_ENTITIES[name] ?? match)
     .replace(/\r\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -351,6 +510,7 @@ async function fetchVietnamWorksPage(
   query: string,
   page: number,
   hitsPerPage = 30,
+  itOnlyFilter = false,
 ): Promise<VnwJobItem[]> {
   const response = await fetch('https://ms.vietnamworks.com/job-search/v1.0/search', {
     method: 'POST',
@@ -362,7 +522,9 @@ async function fetchVietnamWorksPage(
     body: JSON.stringify({
       userId: 0,
       query,
-      filter: [],
+      filter: itOnlyFilter
+        ? [{ field: 'jobFunction', value: '[{"parentId":5,"childrenIds":[-1]}]' }]
+        : [],
       ranges: [],
       order: [],
       hitsPerPage,
@@ -378,13 +540,207 @@ async function fetchVietnamWorksPage(
   return json.data ?? [];
 }
 
+function parseTopDevDate(raw?: string): Date {
+  if (!raw) return new Date();
+  const match = raw.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  if (match) {
+    const [, dd, mm, yyyy] = match;
+    const parsed = new Date(`${yyyy}-${mm}-${dd}T00:00:00Z`);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  const fallback = new Date(raw);
+  return Number.isNaN(fallback.getTime()) ? new Date() : fallback;
+}
+
+function mapGenericJobType(title: string, typeText?: string): JobType {
+  const combined = `${title} ${typeText || ''}`.toLowerCase();
+  if (combined.includes('intern') || combined.includes('thực tập')) return JobType.INTERNSHIP;
+  if (combined.includes('remote') || combined.includes('từ xa')) return JobType.REMOTE;
+  if (
+    combined.includes('part-time') ||
+    combined.includes('part_time') ||
+    combined.includes('part time')
+  ) {
+    return JobType.PART_TIME;
+  }
+  if (combined.includes('contract') || combined.includes('freelance')) return JobType.CONTRACT;
+  return JobType.FULL_TIME;
+}
+
+function mapGenericJobLevel(title: string, levelText?: string): JobLevel {
+  const combined = `${title} ${levelText || ''}`.toLowerCase();
+  if (combined.includes('intern') || combined.includes('thực tập')) return JobLevel.INTERN;
+  if (
+    combined.includes('manager') ||
+    combined.includes('director') ||
+    combined.includes('head of') ||
+    combined.includes('trưởng phòng') ||
+    combined.includes('quản lý')
+  ) {
+    return JobLevel.MANAGER;
+  }
+  if (
+    combined.includes('lead') ||
+    combined.includes('principal') ||
+    combined.includes('architect') ||
+    combined.includes('trưởng nhóm')
+  ) {
+    return JobLevel.LEAD;
+  }
+  if (combined.includes('senior') || combined.includes('sr.')) return JobLevel.SENIOR;
+  if (
+    combined.includes('middle') ||
+    combined.includes('mid-level') ||
+    combined.includes('chuyên viên')
+  ) {
+    return JobLevel.MIDDLE;
+  }
+  if (combined.includes('fresher')) return JobLevel.FRESHER;
+  return JobLevel.JUNIOR;
+}
+
+const MAX_REASONABLE_VND_SALARY = 500_000_000;
+
+function sanitizeVndSalary(value: number | null): number | null {
+  if (value === null || !Number.isFinite(value) || value <= 0) return null;
+  const rounded = Math.round(value);
+  if (rounded > MAX_REASONABLE_VND_SALARY) return null;
+  return rounded;
+}
+
+function normalizeTopDevSalary(salary?: TopDevSalary): { min: number | null; max: number | null } {
+  if (!salary) return { min: null, max: null };
+  const isNegotiable = String(salary.is_negotiable ?? '0') === '1';
+  const rawMin =
+    typeof salary.min_filter === 'number' && salary.min_filter > 0 ? salary.min_filter : null;
+  const rawMax =
+    typeof salary.max_filter === 'number' && salary.max_filter > 0 ? salary.max_filter : null;
+  if (isNegotiable && rawMin === null && rawMax === null) {
+    return { min: null, max: null };
+  }
+  const currency = (salary.currency || 'VND').toUpperCase();
+  const convert = (v: number | null): number | null => {
+    if (v === null) return null;
+    const scaled = currency === 'USD' && v < 500_000 ? v * USD_TO_VND : v;
+    return sanitizeVndSalary(scaled);
+  };
+  const min = convert(rawMin);
+  const max = convert(rawMax);
+  if (min !== null && max !== null && min > max) {
+    return { min: max, max: min };
+  }
+  return { min, max };
+}
+
+function formatTopDevList(
+  items?: Array<{ value?: string; label?: string; name?: string } | string>,
+): string | null {
+  if (!items || items.length === 0) return null;
+  const lines = items
+    .map((entry) => {
+      if (typeof entry === 'string') return stripHtml(entry);
+      return stripHtml(entry.value || entry.label || entry.name || '');
+    })
+    .filter(Boolean)
+    .map((line) => (line.startsWith('•') ? line : `• ${line}`));
+  return lines.length > 0 ? lines.join('\n') : null;
+}
+
+async function fetchTopDevPage(
+  page: number,
+  pageSize: number,
+  query?: string,
+): Promise<{ items: TopDevJobItem[]; lastPage: number }> {
+  const params = new URLSearchParams({
+    'fields[job]':
+      'id,title,salary,company,skills_arr,job_types_str,job_levels_str,addresses,published,requirements_arr,benefits,content,responsibilities,detail_url,expired_at',
+    'fields[company]':
+      'id,display_name,image_logo,tagline,num_employees,industries_str,addresses,website,detail_url',
+    page: String(page),
+    page_size: String(pageSize),
+  });
+  if (query) {
+    params.set('q', query);
+  }
+
+  const response = await fetch(`https://api.topdev.vn/td/v2/jobs?${params.toString()}`, {
+    headers: {
+      Accept: 'application/json',
+      'User-Agent':
+        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36',
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(`TopDev API trả về mã lỗi HTTP ${response.status}`);
+  }
+
+  const json = (await response.json()) as TopDevSearchResponse & {
+    meta?: { last_page?: number };
+  };
+  return {
+    items: json.data ?? [],
+    lastPage: json.meta?.last_page ?? page,
+  };
+}
+
+async function fetchRemotiveCategory(category: string, limit: number): Promise<RemotiveJobItem[]> {
+  const params = new URLSearchParams({
+    category,
+    limit: String(limit),
+  });
+
+  const response = await fetch(`https://remotive.com/api/remote-jobs?${params.toString()}`, {
+    headers: {
+      Accept: 'application/json',
+      'User-Agent': 'RMS-Job-Crawler/1.0',
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(`Remotive API trả về mã lỗi HTTP ${response.status}`);
+  }
+
+  const json = (await response.json()) as RemotiveResponse;
+  return json.jobs ?? [];
+}
+
+async function fetchArbeitnowPage(page: number): Promise<ArbeitnowJobItem[]> {
+  const response = await fetch(`https://www.arbeitnow.com/api/job-board-api?page=${page}`, {
+    headers: {
+      Accept: 'application/json',
+      'User-Agent': 'RMS-Job-Crawler/1.0',
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(`Arbeitnow API trả về mã lỗi HTTP ${response.status}`);
+  }
+
+  const json = (await response.json()) as ArbeitnowResponse;
+  return json.data ?? [];
+}
+
+function parseSourcesArg(): CrawlSource[] {
+  const sourcesArg = process.argv.find((arg) => arg.startsWith('--sources='));
+  if (!sourcesArg) return [...VALID_SOURCES];
+  const requested = sourcesArg
+    .slice('--sources='.length)
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s): s is CrawlSource => (VALID_SOURCES as readonly string[]).includes(s));
+  return requested.length > 0 ? Array.from(new Set(requested)) : [...VALID_SOURCES];
+}
+
 async function main() {
   const limitArg = process.argv.find((arg) => arg.startsWith('--limit='));
-  const targetLimit = limitArg ? Math.max(1, Number(limitArg.split('=')[1]) || 100) : 100;
+  const targetLimit = limitArg ? Math.max(1, Number(limitArg.split('=')[1]) || 120) : 120;
   const shouldClean = process.argv.includes('--clean');
+  const isDryRun = process.argv.includes('--dry-run');
+  const sources = parseSourcesArg();
 
   console.log(
-    `🌐 Bắt đầu crawl trực tiếp khoảng ${targetLimit} tin tuyển dụng IT thật từ VietnamWorks vào PostgreSQL...`,
+    `🌐 Bắt đầu crawl tối đa ${targetLimit} tin tuyển dụng IT từ [${sources.join(', ')}]${isDryRun ? ' (DRY RUN)' : ' vào PostgreSQL'}...`,
   );
 
   // Tầng 1: Khử trùng lặp ngay trong bộ nhớ (In-Memory Deduplication)
@@ -392,24 +748,28 @@ async function main() {
   const companyNameSet = new Map<string, string>(); // normalizedName -> externalId
   const jobsMap = new Map<string, CrawledJob>();
   const jobKeySet = new Set<string>(); // `${companyExternalId}::${titleLower}`
+  const perSourceQuota = Math.ceil(targetLimit / sources.length);
+  const sourceCounts: Record<CrawlSource, number> = {
+    vietnamworks: 0,
+    topdev: 0,
+    remotive: 0,
+    arbeitnow: 0,
+  };
 
-  for (const query of IT_SEARCH_QUERIES) {
-    if (jobsMap.size >= targetLimit) break;
-
-    for (let page = 0; page < 2; page++) {
-      if (jobsMap.size >= targetLimit) break;
+  // ==================== NGUỒN 1: VIETNAMWORKS ====================
+  if (sources.includes('vietnamworks') && jobsMap.size < targetLimit) {
+    const vnwTarget = Math.min(targetLimit, Math.max(perSourceQuota, 600));
+    console.log(`\n📡 [VietnamWorks] Mục tiêu: tối đa ${vnwTarget} tin IT...`);
+    for (let page = 0; page < 10; page++) {
+      if (jobsMap.size >= vnwTarget) break;
 
       try {
-        const items = await fetchVietnamWorksPage(query, page, 30);
+        const items = await fetchVietnamWorksPage('', page, 100, true);
         if (items.length === 0) break;
 
         for (const item of items) {
-          if (jobsMap.size >= targetLimit) break;
+          if (jobsMap.size >= vnwTarget) break;
           if (!item.jobId || !item.jobTitle || !item.companyName) continue;
-
-          const isItFunction = item.jobFunction?.parentId === 5;
-          const hasTechSkills = (item.skills?.length ?? 0) > 0;
-          if (!isItFunction && !hasTechSkills) continue;
 
           const jobExternalId = `vnw-job-${item.jobId}`;
           if (jobsMap.has(jobExternalId)) continue;
@@ -475,24 +835,347 @@ async function main() {
                 : new Date(),
           });
           jobKeySet.add(compositeJobKey);
+          sourceCounts.vietnamworks++;
         }
 
         console.log(
-          `  ✔ Từ khóa "${query}" (trang ${page + 1}): thu thập ${jobsMap.size}/${targetLimit} tin (${companiesMap.size} công ty)...`,
+          `  ✔ [VietnamWorks] trang ${page + 1}: ${sourceCounts.vietnamworks} tin (tổng ${jobsMap.size}/${targetLimit})`,
         );
       } catch (err) {
         console.warn(
-          `  ⚠ Bỏ qua trang ${page + 1} của từ khóa "${query}":`,
+          `  ⚠ [VietnamWorks] Bỏ qua trang ${page + 1}:`,
           err instanceof Error ? err.message : err,
         );
       }
     }
   }
 
+  // ==================== NGUỒN 2: REMOTIVE (Remote IT) ====================
+  if (sources.includes('remotive') && jobsMap.size < targetLimit) {
+    const remotiveCap = Math.min(targetLimit, jobsMap.size + Math.min(perSourceQuota, 250));
+    console.log(`\n📡 [Remotive] Mục tiêu: tối đa ${remotiveCap - jobsMap.size} tin Remote IT...`);
+    for (const category of REMOTIVE_CATEGORIES) {
+      if (jobsMap.size >= remotiveCap) break;
+
+      try {
+        const items = await fetchRemotiveCategory(category, 100);
+        for (const item of items) {
+          if (jobsMap.size >= remotiveCap) break;
+          if (!item.id || !item.title || !item.company_name) continue;
+
+          const jobExternalId = `remotive-job-${item.id}`;
+          if (jobsMap.has(jobExternalId)) continue;
+
+          const companyName = item.company_name.trim();
+          const normalizedCompanyName = companyName.toLowerCase();
+          const rawCompanyExtId = `remotive-company-${normalizedCompanyName.replace(/[^a-z0-9]+/g, '-')}`;
+          const companyExternalId = companyNameSet.get(normalizedCompanyName) ?? rawCompanyExtId;
+
+          const cleanTitle = item.title.trim();
+          const compositeJobKey = `${companyExternalId}::${cleanTitle.toLowerCase()}`;
+          if (jobKeySet.has(compositeJobKey)) continue;
+
+          if (!companiesMap.has(companyExternalId)) {
+            companiesMap.set(companyExternalId, {
+              externalId: companyExternalId,
+              name: companyName,
+              description: null,
+              website: extractWebsite(null, item.url),
+              logoUrl: item.company_logo?.trim() || null,
+              address: item.candidate_required_location?.trim() || 'Remote (Worldwide)',
+              industry: item.category?.trim() || 'Software Development',
+              size: null,
+            });
+            companyNameSet.set(normalizedCompanyName, companyExternalId);
+          }
+
+          const skills = (item.tags ?? [])
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, 8);
+          const createdAt = item.publication_date ? new Date(item.publication_date) : new Date();
+          const defaultDeadline = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+          jobsMap.set(jobExternalId, {
+            id: deterministicUuid(jobExternalId),
+            externalId: jobExternalId,
+            companyExternalId,
+            companyName,
+            title: cleanTitle,
+            description:
+              stripHtml(item.description).slice(0, 4000) ||
+              `Remote position ${cleanTitle} at ${companyName}.`,
+            requirements: null,
+            benefits: item.salary ? `• Mức lương tham khảo: ${item.salary}` : null,
+            location: 'Remote',
+            skills: skills.length > 0 ? skills : ['Remote', 'Software Development'],
+            salaryMin: null,
+            salaryMax: null,
+            jobType: JobType.REMOTE,
+            level: mapGenericJobLevel(cleanTitle),
+            deadline: defaultDeadline,
+            createdAt: Number.isNaN(createdAt.getTime()) ? new Date() : createdAt,
+          });
+          jobKeySet.add(compositeJobKey);
+          sourceCounts.remotive++;
+        }
+
+        console.log(
+          `  ✔ [Remotive] "${category}": ${sourceCounts.remotive} tin (tổng ${jobsMap.size}/${targetLimit})`,
+        );
+      } catch (err) {
+        console.warn(
+          `  ⚠ [Remotive] Bỏ qua danh mục "${category}":`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
+  }
+
+  // ==================== NGUỒN 3: TOPDEV (phân trang page_size=50) ====================
+  if (sources.includes('topdev') && jobsMap.size < targetLimit) {
+    const remaining = targetLimit - jobsMap.size;
+    console.log(`\n📡 [TopDev] Mục tiêu: ${remaining} tin (page_size=50)...`);
+    const CONCURRENCY = 5;
+    let currentPage = 1;
+    let maxPages = 200;
+    let emptyGrowthBatches = 0;
+
+    while (jobsMap.size < targetLimit && currentPage <= maxPages) {
+      const sizeBeforeBatch = jobsMap.size;
+      const batchPages: number[] = [];
+      for (let i = 0; i < CONCURRENCY && currentPage + i <= maxPages; i++) {
+        batchPages.push(currentPage + i);
+      }
+
+      const results = await Promise.all(
+        batchPages.map(async (p) => {
+          try {
+            return await fetchTopDevPage(p, 50);
+          } catch (err) {
+            console.warn(
+              `  ⚠ [TopDev] Bỏ qua trang ${p}:`,
+              err instanceof Error ? err.message : err,
+            );
+            return { items: [] as TopDevJobItem[], lastPage: maxPages };
+          }
+        }),
+      );
+
+      let batchHadAny = false;
+      for (const res of results) {
+        if (res.lastPage > 0 && res.lastPage < maxPages) {
+          maxPages = res.lastPage;
+        }
+        if (res.items.length > 0) batchHadAny = true;
+
+        for (const item of res.items) {
+          if (jobsMap.size >= targetLimit) break;
+          const companyName = item.company?.display_name?.trim();
+          if (!item.id || !item.title || !companyName) continue;
+
+          const jobExternalId = `topdev-job-${item.id}`;
+          if (jobsMap.has(jobExternalId)) continue;
+
+          const normalizedCompanyName = companyName.toLowerCase();
+          const rawCompanyExtId = `topdev-company-${item.company?.id || normalizedCompanyName.replace(/[^a-z0-9]+/g, '-')}`;
+          const companyExternalId = companyNameSet.get(normalizedCompanyName) ?? rawCompanyExtId;
+
+          const cleanTitle = item.title.trim();
+          const compositeJobKey = `${companyExternalId}::${cleanTitle.toLowerCase()}`;
+          if (jobKeySet.has(compositeJobKey)) continue;
+
+          const city = (
+            item.addresses?.address_short_region_list ||
+            item.addresses?.address_region_list ||
+            item.company?.addresses?.address_short_region_list ||
+            'Hồ Chí Minh'
+          )
+            .split(',')[0]
+            .trim();
+          const address =
+            item.addresses?.full_addresses?.[0] ||
+            item.company?.addresses?.full_addresses?.[0] ||
+            city;
+
+          if (!companiesMap.has(companyExternalId)) {
+            const numEmp = item.company?.num_employees?.trim();
+            companiesMap.set(companyExternalId, {
+              externalId: companyExternalId,
+              name: companyName,
+              description: stripHtml(item.company?.tagline) || null,
+              website: extractWebsite(null, item.company?.website || item.company?.detail_url),
+              logoUrl: item.company?.image_logo?.trim() || null,
+              address: address || null,
+              industry: item.company?.industries_str?.trim() || 'Công nghệ thông tin',
+              size: numEmp ? `${numEmp} nhân viên` : null,
+            });
+            companyNameSet.set(normalizedCompanyName, companyExternalId);
+          }
+
+          const salary = normalizeTopDevSalary(item.salary);
+          const skills = (item.skills_arr ?? [])
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, 8);
+          const description =
+            stripHtml(item.responsibilities) ||
+            stripHtml(item.content) ||
+            `Tuyển dụng vị trí ${cleanTitle} tại ${companyName}.`;
+          const defaultDeadline = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+          jobsMap.set(jobExternalId, {
+            id: deterministicUuid(jobExternalId),
+            externalId: jobExternalId,
+            companyExternalId,
+            companyName,
+            title: cleanTitle,
+            description,
+            requirements: formatTopDevList(item.requirements_arr),
+            benefits: formatTopDevList(item.benefits),
+            location: city || 'Hồ Chí Minh',
+            skills: skills.length > 0 ? skills : ['Software Engineering'],
+            salaryMin: salary.min,
+            salaryMax: salary.max,
+            jobType: mapGenericJobType(cleanTitle, item.job_types_str),
+            level: mapGenericJobLevel(cleanTitle, item.job_levels_str),
+            deadline: item.expired_at ? new Date(item.expired_at) : defaultDeadline,
+            createdAt: parseTopDevDate(item.published?.date),
+          });
+          jobKeySet.add(compositeJobKey);
+          sourceCounts.topdev++;
+        }
+      }
+
+      console.log(
+        `  ✔ [TopDev] trang ${batchPages[0]}..${batchPages[batchPages.length - 1]}: ${sourceCounts.topdev} tin (tổng ${jobsMap.size}/${targetLimit})`,
+      );
+
+      if (jobsMap.size === sizeBeforeBatch) {
+        emptyGrowthBatches++;
+      } else {
+        emptyGrowthBatches = 0;
+      }
+      if (!batchHadAny || emptyGrowthBatches >= 2) break;
+      currentPage += CONCURRENCY;
+    }
+  }
+
+  // ==================== NGUỒN 4: ARBEITNOW (Tech Jobs quốc tế / Remote) ====================
+  if (sources.includes('arbeitnow') && jobsMap.size < targetLimit) {
+    console.log(`\n📡 [Arbeitnow] Mục tiêu: ${targetLimit - jobsMap.size} tin...`);
+    let page = 1;
+    let emptyGrowthPages = 0;
+    while (jobsMap.size < targetLimit && page <= 30) {
+      const sizeBeforePage = jobsMap.size;
+      try {
+        const items = await fetchArbeitnowPage(page);
+        if (items.length === 0) break;
+
+        for (const item of items) {
+          if (jobsMap.size >= targetLimit) break;
+          if (!item.slug || !item.title || !item.company_name) continue;
+
+          const jobExternalId = `arbeitnow-job-${item.slug}`;
+          if (jobsMap.has(jobExternalId)) continue;
+
+          const companyName = item.company_name.trim();
+          const normalizedCompanyName = companyName.toLowerCase();
+          const rawCompanyExtId = `arbeitnow-company-${normalizedCompanyName.replace(/[^a-z0-9]+/g, '-')}`;
+          const companyExternalId = companyNameSet.get(normalizedCompanyName) ?? rawCompanyExtId;
+
+          const cleanTitle = item.title.trim();
+          const compositeJobKey = `${companyExternalId}::${cleanTitle.toLowerCase()}`;
+          if (jobKeySet.has(compositeJobKey)) continue;
+
+          if (!companiesMap.has(companyExternalId)) {
+            companiesMap.set(companyExternalId, {
+              externalId: companyExternalId,
+              name: companyName,
+              description: null,
+              website: extractWebsite(null, item.url),
+              logoUrl: null,
+              address: item.location?.trim() || (item.remote ? 'Remote' : null),
+              industry: 'Công nghệ thông tin',
+              size: null,
+            });
+            companyNameSet.set(normalizedCompanyName, companyExternalId);
+          }
+
+          const skills = (item.tags ?? [])
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, 8);
+          const createdAt =
+            typeof item.created_at === 'number' && item.created_at > 0
+              ? new Date(item.created_at * 1000)
+              : new Date();
+          const defaultDeadline = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+          const jobType = item.remote
+            ? JobType.REMOTE
+            : mapGenericJobType(cleanTitle, (item.job_types ?? []).join(' '));
+
+          jobsMap.set(jobExternalId, {
+            id: deterministicUuid(jobExternalId),
+            externalId: jobExternalId,
+            companyExternalId,
+            companyName,
+            title: cleanTitle,
+            description:
+              stripHtml(item.description).slice(0, 4000) ||
+              `Position ${cleanTitle} at ${companyName}.`,
+            requirements: null,
+            benefits: null,
+            location: item.remote ? 'Remote' : item.location?.trim() || 'Remote',
+            skills: skills.length > 0 ? skills : ['Technology'],
+            salaryMin: null,
+            salaryMax: null,
+            jobType,
+            level: mapGenericJobLevel(cleanTitle),
+            deadline: defaultDeadline,
+            createdAt: Number.isNaN(createdAt.getTime()) ? new Date() : createdAt,
+          });
+          jobKeySet.add(compositeJobKey);
+          sourceCounts.arbeitnow++;
+        }
+
+        console.log(
+          `  ✔ [Arbeitnow] trang ${page}: ${sourceCounts.arbeitnow} tin (tổng ${jobsMap.size}/${targetLimit})`,
+        );
+      } catch (err) {
+        console.warn(
+          `  ⚠ [Arbeitnow] Bỏ qua trang ${page}:`,
+          err instanceof Error ? err.message : err,
+        );
+        break;
+      }
+
+      if (jobsMap.size === sizeBeforePage) {
+        emptyGrowthPages++;
+      } else {
+        emptyGrowthPages = 0;
+      }
+      if (emptyGrowthPages >= 2) break;
+      page++;
+    }
+  }
+
+  console.log(
+    `\n📊 Tổng hợp đã crawl: ${jobsMap.size} tin / ${companiesMap.size} công ty (VietnamWorks: ${sourceCounts.vietnamworks}, TopDev: ${sourceCounts.topdev}, Remotive: ${sourceCounts.remotive}, Arbeitnow: ${sourceCounts.arbeitnow})`,
+  );
+
+  if (isDryRun) {
+    console.log('🧪 Chế độ --dry-run đang bật, bỏ qua ghi dữ liệu vào PostgreSQL.');
+    return;
+  }
+
   if (shouldClean) {
-    console.log('🧹 Đang xóa dữ liệu tin tuyển dụng và công ty cũ (--clean)...');
-    await prisma.job.deleteMany({});
-    await prisma.company.deleteMany({});
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Không cho phép chạy cờ --clean trên môi trường production (BR-05)');
+    }
+    console.log('🧹 Đang xóa tin tuyển dụng chưa có đơn ứng tuyển và công ty trống (--clean)...');
+    await prisma.job.deleteMany({ where: { applications: { none: {} } } });
+    await prisma.company.deleteMany({ where: { jobs: { none: {} } } });
   }
 
   const passwordHash = await argon2.hash('Password123!');
@@ -553,7 +1236,11 @@ async function main() {
       continue;
     }
 
-    const safeSlug = c.externalId.toLowerCase().replace(/[^a-z0-9-]/g, '');
+    const rawSlug = c.externalId.toLowerCase().replace(/[^a-z0-9-]/g, '');
+    const safeSlug =
+      rawSlug.length > 60
+        ? `${rawSlug.slice(0, 40)}-${createHash('sha1').update(rawSlug).digest('hex').slice(0, 10)}`
+        : rawSlug;
     const email = `hr.${safeSlug}@rms.local`;
 
     const recruiter = await prisma.user.upsert({
@@ -609,6 +1296,26 @@ async function main() {
   let updatedJobsCount = 0;
   const jobsArray = Array.from(jobsMap.values());
 
+  const newJobsBuffer: Array<{
+    id: string;
+    companyId: string;
+    title: string;
+    description: string;
+    requirements: string | null;
+    benefits: string | null;
+    location: string;
+    skills: string[];
+    salaryMin: number | null;
+    salaryMax: number | null;
+    jobType: JobType;
+    level: JobLevel;
+    status: JobStatus;
+    approvedAt: Date | null;
+    deadline: Date | null;
+    createdAt: Date;
+  }> = [];
+  const jobsToUpdate: Array<{ id: string; job: CrawledJob }> = [];
+
   for (let i = 0; i < jobsArray.length; i++) {
     const j = jobsArray[i];
     const companyId = externalToDbCompanyId.get(j.companyExternalId);
@@ -618,50 +1325,68 @@ async function main() {
     const matchedJobId = dbJobById.has(j.id) ? j.id : dbJobByCompanyAndTitle.get(compositeKey);
 
     if (matchedJobId) {
-      // Tin đã tồn tại -> cập nhật thông tin mới nhất, giữ nguyên status hiện tại trong DB
-      await prisma.job.update({
-        where: { id: matchedJobId },
-        data: {
-          description: j.description,
-          requirements: j.requirements,
-          benefits: j.benefits,
-          location: j.location,
-          skills: j.skills,
-          salaryMin: j.salaryMin,
-          salaryMax: j.salaryMax,
-          jobType: j.jobType,
-          level: j.level,
-          deadline: j.deadline,
-        },
-      });
-      updatedJobsCount++;
+      jobsToUpdate.push({ id: matchedJobId, job: j });
     } else {
       // Tin mới hoàn toàn -> thêm mới (90% APPROVED, 10% PENDING để test duyệt tin)
       const initialStatus = i % 10 === 9 ? JobStatus.PENDING : JobStatus.APPROVED;
-      await prisma.job.create({
-        data: {
-          id: j.id,
-          companyId,
-          title: j.title,
-          description: j.description,
-          requirements: j.requirements,
-          benefits: j.benefits,
-          location: j.location,
-          skills: j.skills,
-          salaryMin: j.salaryMin,
-          salaryMax: j.salaryMax,
-          jobType: j.jobType,
-          level: j.level,
-          status: initialStatus,
-          approvedAt: initialStatus === JobStatus.APPROVED ? j.createdAt : null,
-          deadline: j.deadline,
-          createdAt: j.createdAt,
-        },
+      newJobsBuffer.push({
+        id: j.id,
+        companyId,
+        title: j.title,
+        description: j.description,
+        requirements: j.requirements,
+        benefits: j.benefits,
+        location: j.location,
+        skills: j.skills,
+        salaryMin: sanitizeVndSalary(j.salaryMin),
+        salaryMax: sanitizeVndSalary(j.salaryMax),
+        jobType: j.jobType,
+        level: j.level,
+        status: initialStatus,
+        approvedAt: initialStatus === JobStatus.APPROVED ? j.createdAt : null,
+        deadline: j.deadline,
+        createdAt: j.createdAt,
       });
       dbJobById.add(j.id);
       dbJobByCompanyAndTitle.set(compositeKey, j.id);
-      createdJobsCount++;
     }
+  }
+
+  // Ghi hàng loạt tin mới theo từng lô 250 bản ghi
+  const INSERT_BATCH_SIZE = 250;
+  for (let i = 0; i < newJobsBuffer.length; i += INSERT_BATCH_SIZE) {
+    const chunk = newJobsBuffer.slice(i, i + INSERT_BATCH_SIZE);
+    const res = await prisma.job.createMany({
+      data: chunk,
+      skipDuplicates: true,
+    });
+    createdJobsCount += res.count;
+  }
+
+  // Cập nhật tin đã tồn tại theo từng lô song song 20 bản ghi
+  const UPDATE_CONCURRENCY = 20;
+  for (let i = 0; i < jobsToUpdate.length; i += UPDATE_CONCURRENCY) {
+    const chunk = jobsToUpdate.slice(i, i + UPDATE_CONCURRENCY);
+    await Promise.all(
+      chunk.map(({ id, job: j }) =>
+        prisma.job.update({
+          where: { id },
+          data: {
+            description: j.description,
+            requirements: j.requirements,
+            benefits: j.benefits,
+            location: j.location,
+            skills: j.skills,
+            salaryMin: sanitizeVndSalary(j.salaryMin),
+            salaryMax: sanitizeVndSalary(j.salaryMax),
+            jobType: j.jobType,
+            level: j.level,
+            deadline: j.deadline,
+          },
+        }),
+      ),
+    );
+    updatedJobsCount += chunk.length;
   }
 
   const [totalCompanies, totalJobs] = await Promise.all([
