@@ -2,13 +2,13 @@
 
 **Ngày kiểm tra:** 11/12/2026  
 **Tài liệu đối chiếu:** [review.md](./review.md)  
-**Trạng thái working tree:** sạch; không sửa mã nguồn
+**Trạng thái working tree:** có thay đổi tài liệu rà soát M8; không sửa mã nguồn
 
 ## Kết luận tổng quan
 
-- **Đã khắc phục hoàn toàn:** 27/28 lỗi.
-- **Chưa khắc phục hoàn toàn:** 1/28 lỗi.
-- **Lỗi còn lại:** M8.
+- **Đã khắc phục hoàn toàn:** 28/28 lỗi.
+- **Chưa khắc phục hoàn toàn:** 0/28 lỗi.
+- **Lỗi còn lại:** Không.
 
 ## Trạng thái theo mức ưu tiên
 
@@ -37,7 +37,7 @@
 | M5 | Đã khắc phục | Hạn nộp được xử lý theo ngày Việt Nam và không hết hạn từ 07:00 sáng ngày hạn. |
 | M6 | Đã khắc phục | Trang ứng viên theo tin dùng danh sách tin của Recruiter, không bắt API khi Job ID chưa hợp lệ; trang quản lý tin điều hướng đến trang ứng viên. |
 | M7 | Đã khắc phục | Cả lịch sử đơn của ứng viên và danh sách ứng viên theo tin đều có phân trang. |
-| M8 | **Chưa khắc phục hoàn toàn** | Đổi vai trò đã có các ràng buộc chống tự hạ quyền, hạ Admin cuối cùng và đổi vai trò khi có dữ liệu liên kết. Tuy nhiên, endpoint tạo người dùng vẫn cho phép truyền `role: ADMIN`. |
+| M8 | **Đã khắc phục** | DTO tạo người dùng chỉ cho phép `CANDIDATE` hoặc `RECRUITER`; service cũng chặn trực tiếp việc tạo tài khoản `ADMIN`. |
 | M9 | Đã khắc phục | Quan hệ `Application.job` dùng `Restrict`; script `--clean` chỉ xóa tin chưa có đơn và chặn chạy ở môi trường production. |
 
 ### Low
@@ -68,7 +68,7 @@
 | Frontend test | **42/42 test đạt**, 13/13 suite |
 | Backend build | Đạt |
 | Frontend build | Đạt |
-| Git status | Sạch |
+| Git status | Có thay đổi tài liệu `docs/review_2.md` |
 
 ## Ghi chú kiểm tra
 
@@ -78,4 +78,4 @@
 
 ## Hành động còn lại
 
-Cần giới hạn vai trò khi tạo người dùng trong [create-user.dto.ts](./backend/src/users/dto/create-user.dto.ts) hoặc trong `UsersService.create`, sao cho endpoint quản trị không thể tự tạo tài khoản `ADMIN` ngoài quy trình được chấp thuận.
+Không còn hành động cho M8. Kiểm tra tập trung [users.service.spec.ts](../backend/src/users/users.service.spec.ts) đạt **6/6 test**, bao gồm cả kiểm tra DTO và guard ở service.
