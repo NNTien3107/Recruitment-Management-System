@@ -6,6 +6,8 @@ import * as argon2 from 'argon2';
 import { UsersService } from '../users/users.service';
 import { AuthService } from './auth.service';
 import { RefreshTokensService } from './refresh-tokens.service';
+import { AuditAction } from '../audit/audit.constants';
+import { AuditService } from '../audit/audit.service';
 
 // refresh-tokens.service.ts import @nestjs/config (ESM) mà Jest chưa nạp được.
 // Test này chỉ dùng nó làm DI token, nên thay bằng class rỗng.
@@ -19,6 +21,7 @@ describe('AuthService', () => {
 
   const usersService = { create: jest.fn(), findByEmail: jest.fn() };
   const jwtService = { signAsync: jest.fn() };
+  const audit = { log: jest.fn() };
   const refreshTokens = {
     issue: jest.fn(),
     findByRaw: jest.fn(),
@@ -40,6 +43,7 @@ describe('AuthService', () => {
         { provide: UsersService, useValue: usersService },
         { provide: JwtService, useValue: jwtService },
         { provide: RefreshTokensService, useValue: refreshTokens },
+        { provide: AuditService, useValue: audit },
       ],
     }).compile();
     service = module.get(AuthService);
@@ -55,10 +59,13 @@ describe('AuthService', () => {
 
   describe('register', () => {
     it('mặc định vai trò CANDIDATE', async () => {
-      usersService.create.mockResolvedValue({ id: 'u1' });
+      usersService.create.mockResolvedValue({ id: 'u1', role: Role.CANDIDATE });
       await service.register({ email: 'a@b.com', password: 'password123', fullName: 'An' });
       expect(usersService.create).toHaveBeenCalledWith(
         expect.objectContaining({ role: Role.CANDIDATE }),
+      );
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AuditAction.USER_REGISTERED }),
       );
     });
   });
@@ -94,6 +101,34 @@ describe('AuthService', () => {
       expect(result.accessToken).toBe('token-xyz');
       expect(result.refreshToken).toBe('refresh-xyz');
       expect(result.user).not.toHaveProperty('passwordHash');
+    });
+
+    it('ghi nhật ký LOGIN_FAILED khi sai mật khẩu', async () => {
+      usersService.findByEmail.mockResolvedValue({ ...baseUser, passwordHash });
+      await expect(service.login({ ...dto, password: 'sai-mat-khau' })).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AuditAction.LOGIN_FAILED, actorId: 'u1' }),
+      );
+    });
+
+    it('ghi nhật ký LOGIN_BLOCKED khi tài khoản bị khóa', async () => {
+      usersService.findByEmail.mockResolvedValue({ ...baseUser, passwordHash, isLocked: true });
+      await expect(service.login(dto)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AuditAction.LOGIN_BLOCKED, actorId: 'u1' }),
+      );
+    });
+
+    it('ghi nhật ký LOGIN_SUCCESS khi đăng nhập thành công', async () => {
+      usersService.findByEmail.mockResolvedValue({ ...baseUser, passwordHash });
+      jwtService.signAsync.mockResolvedValue('t');
+      refreshTokens.issue.mockResolvedValue('r');
+      await service.login(dto);
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AuditAction.LOGIN_SUCCESS, actorId: 'u1' }),
+      );
     });
   });
 
@@ -157,6 +192,14 @@ describe('AuthService', () => {
       expect(refreshTokens.revokeIfActive).toHaveBeenCalledWith('t1');
       expect(refreshTokens.issue).toHaveBeenCalledWith('u1', 'f1');
     });
+
+    it('ghi nhật ký TOKEN_REUSE_DETECTED khi token đã thu hồi bị dùng lại', async () => {
+      refreshTokens.findByRaw.mockResolvedValue({ ...stored(), revokedAt: new Date() });
+      await expect(service.refresh('raw')).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AuditAction.TOKEN_REUSE_DETECTED, actorId: 'u1' }),
+      );
+    });
   });
 
   describe('logout', () => {
@@ -168,6 +211,13 @@ describe('AuthService', () => {
     it('không lỗi khi không có cookie', async () => {
       await expect(service.logout(undefined)).resolves.toBeNull();
       expect(refreshTokens.revokeByRaw).not.toHaveBeenCalled();
+    });
+    it('ghi nhật ký LOGOUT khi tìm thấy token', async () => {
+      refreshTokens.findByRaw.mockResolvedValue({ userId: 'u1' });
+      await service.logout('raw');
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AuditAction.LOGOUT, actorId: 'u1' }),
+      );
     });
   });
 

@@ -23,6 +23,7 @@ import { JobApplicantsPage } from '../pages/recruiter/JobApplicantsPage';
 import { RecruiterCompanyPage } from '../pages/RecruiterCompanyPage';
 import { RecruiterJobsPage } from '../pages/RecruiterJobsPage';
 import { UiDemoPage } from '../pages/UiDemoPage';
+import { AuditLogsPage } from '../features/audit/AuditLogsPage';
 
 export const router = createBrowserRouter([
   {
@@ -78,6 +79,7 @@ export const router = createBrowserRouter([
           { path: 'admin/jobs', element: <AdminPage key="admin-jobs" initialTab="jobs" /> },
           { path: 'admin/users', element: <AdminPage key="admin-users" initialTab="users" /> },
           { path: 'admin/dashboard', element: <AdminDashboardPage /> },
+          { path: 'admin/audit-logs', element: <AuditLogsPage /> },
         ],
       },
 
