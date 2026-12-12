@@ -1,6 +1,4 @@
 import { PrismaClient } from '@prisma/client';
-import { crawlArbeitnow } from './crawler/sources/arbeitnow';
-import { crawlRemotive } from './crawler/sources/remotive';
 import { crawlTopDev } from './crawler/sources/topdev';
 import { crawlVietnamWorks } from './crawler/sources/vietnamworks';
 import { syncToDatabase } from './crawler/sync-db';
@@ -27,27 +25,25 @@ async function main() {
   const sources = parseSourcesArg();
 
   console.log(
-    `🌐 Bắt đầu crawl tối đa ${targetLimit} tin tuyển dụng IT từ [${sources.join(', ')}]${isDryRun ? ' (DRY RUN)' : ' vào PostgreSQL'}...`,
+    `🌐 Bắt đầu crawl tối đa ${targetLimit} tin tuyển dụng từ các trang Việt Nam [${sources.join(', ')}]${isDryRun ? ' (DRY RUN)' : ' vào PostgreSQL'}...`,
   );
 
   const store = new CrawlStore();
   const perSourceQuota = Math.ceil(targetLimit / sources.length);
 
-  if (sources.includes('vietnamworks') && store.totalJobs < targetLimit) {
-    await crawlVietnamWorks(store, targetLimit, perSourceQuota);
-  }
-  if (sources.includes('remotive') && store.totalJobs < targetLimit) {
-    await crawlRemotive(store, targetLimit, perSourceQuota);
-  }
   if (sources.includes('topdev') && store.totalJobs < targetLimit) {
-    await crawlTopDev(store, targetLimit);
+    const topDevTarget = sources.includes('vietnamworks')
+      ? Math.min(perSourceQuota, 2500)
+      : targetLimit;
+    await crawlTopDev(store, topDevTarget);
   }
-  if (sources.includes('arbeitnow') && store.totalJobs < targetLimit) {
-    await crawlArbeitnow(store, targetLimit);
+
+  if (sources.includes('vietnamworks') && store.totalJobs < targetLimit) {
+    await crawlVietnamWorks(store, targetLimit);
   }
 
   console.log(
-    `\n📊 Tổng hợp đã crawl: ${store.totalJobs} tin / ${store.totalCompanies} công ty (VietnamWorks: ${store.sourceCounts.vietnamworks}, TopDev: ${store.sourceCounts.topdev}, Remotive: ${store.sourceCounts.remotive}, Arbeitnow: ${store.sourceCounts.arbeitnow})`,
+    `\n📊 Tổng hợp đã crawl: ${store.totalJobs} tin / ${store.totalCompanies} công ty (TopDev: ${store.sourceCounts.topdev}, VietnamWorks: ${store.sourceCounts.vietnamworks})`,
   );
 
   if (isDryRun) {

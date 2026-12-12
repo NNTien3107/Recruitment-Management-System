@@ -1,13 +1,8 @@
 import { JobLevel, JobType } from '@prisma/client';
 
-export type CrawlSource = 'vietnamworks' | 'topdev' | 'remotive' | 'arbeitnow';
+export type CrawlSource = 'vietnamworks' | 'topdev';
 
-export const VALID_SOURCES: readonly CrawlSource[] = [
-  'vietnamworks',
-  'topdev',
-  'remotive',
-  'arbeitnow',
-];
+export const VALID_SOURCES: readonly CrawlSource[] = ['vietnamworks', 'topdev'];
 
 export interface CrawledCompany {
   externalId: string;
@@ -50,8 +45,6 @@ export class CrawlStore {
   readonly sourceCounts: Record<CrawlSource, number> = {
     vietnamworks: 0,
     topdev: 0,
-    remotive: 0,
-    arbeitnow: 0,
   };
 
   get totalJobs(): number {

@@ -33,6 +33,23 @@ const HTML_NAMED_ENTITIES: Record<string, string> = {
   ndash: '–',
   mdash: '—',
   bull: '•',
+  middot: '·',
+  hellip: '…',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+  laquo: '«',
+  raquo: '»',
+  copy: '©',
+  reg: '®',
+  trade: '™',
+  euro: '€',
+  pound: '£',
+  yen: '¥',
+  times: '×',
+  rarr: '→',
+  larr: '←',
   aacute: 'á',
   agrave: 'à',
   acirc: 'â',
@@ -67,6 +84,23 @@ const HTML_NAMED_ENTITIES: Record<string, string> = {
   Yacute: 'Ý',
 };
 
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&#(\d+);/g, (match, code: string) => {
+      const num = Number(code);
+      return Number.isInteger(num) && num >= 0 && num <= 0x10ffff
+        ? String.fromCodePoint(num)
+        : match;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (match, hex: string) => {
+      const num = parseInt(hex, 16);
+      return Number.isInteger(num) && num >= 0 && num <= 0x10ffff
+        ? String.fromCodePoint(num)
+        : match;
+    })
+    .replace(/&([a-zA-Z]+);/g, (match, name: string) => HTML_NAMED_ENTITIES[name] ?? match);
+}
+
 export function stripHtml(raw?: unknown): string {
   if (!raw) return '';
   if (Array.isArray(raw)) {
@@ -81,16 +115,31 @@ export function stripHtml(raw?: unknown): string {
     }
     return '';
   }
-  return raw
+
+  // Decode tối đa 2 vòng trước khi strip để xử lý HTML bị escape (&lt;div&gt; hoặc &amp;lt;div&amp;gt;)
+  let text = decodeHtmlEntities(decodeHtmlEntities(raw));
+
+  text = text
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\s*(script|style)[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, '')
     .replace(/<\s*br\s*\/?>/gi, '\n')
-    .replace(/<\/\s*p\s*>/gi, '\n')
+    .replace(/<\s*hr[^>]*\/?>/gi, '\n')
     .replace(/<\s*li[^>]*>/gi, '\n• ')
     .replace(/<\/\s*li\s*>/gi, '')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&([a-zA-Z]+);/g, (match, name: string) => HTML_NAMED_ENTITIES[name] ?? match)
+    .replace(/<\/\s*(p|div|section|article|header|footer|ul|ol|tr|h[1-6])\s*>/gi, '\n')
+    .replace(/<\s*(p|div|section|article|h[1-6])[^>]*>/gi, '\n')
+    .replace(/<\/?[a-zA-Z][^>]*>/g, '')
+    .replace(/<\/?[a-zA-Z][^>]*$/g, '')
+    .replace(/\u00a0/g, ' ');
+
+  // Decode thêm 1 lần cho các ký tự còn lại sau khi gỡ thẻ
+  text = decodeHtmlEntities(text);
+
+  return text
     .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
