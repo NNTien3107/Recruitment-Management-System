@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -28,6 +29,10 @@ export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(dto: CreateUserDto) {
+    if (dto.role === Role.ADMIN) {
+      throw new ForbiddenException('Không được phép tạo tài khoản Quản trị viên qua API');
+    }
+
     const existing = await this.prisma.user.findUnique({ where: { email: dto.email } });
     if (existing) {
       throw new ConflictException('Email đã được sử dụng'); // BR-01
@@ -84,11 +89,14 @@ export class UsersService {
     const existing = await this.findOne(id); // báo 404 rõ ràng nếu không tồn tại
 
     if (dto.role !== undefined && dto.role !== existing.role) {
+      if (dto.role === Role.ADMIN) {
+        throw new ForbiddenException('Không được phép nâng quyền lên Quản trị viên qua API');
+      }
       if (actorId && actorId === id) {
         throw new BadRequestException('Không thể tự thay đổi vai trò của chính mình');
       }
 
-      if (existing.role === Role.ADMIN && dto.role !== Role.ADMIN) {
+      if (existing.role === Role.ADMIN) {
         const activeAdmins = await this.prisma.user.count({
           where: { role: Role.ADMIN, isLocked: false },
         });
