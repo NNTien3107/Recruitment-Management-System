@@ -1,6 +1,17 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { ApplicationStatus, JobLevel, JobStatus, JobType, Prisma } from '@prisma/client';
+import {
+  ApplicationStatus,
+  ApprovalSource,
+  JobLevel,
+  JobStatus,
+  JobType,
+  NotificationType,
+  Prisma,
+} from '@prisma/client';
+import { AuditAction, AuditEntity } from '../audit/audit.constants';
+import { AuditService } from '../audit/audit.service';
+import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateJobDto } from './dto/create-job.dto';
 import { JobSort } from './dto/query-jobs.dto';
@@ -25,11 +36,24 @@ describe('JobsService', () => {
     $transaction: jest.fn(),
   };
 
+  const notifications = {
+    notify: jest.fn(),
+  };
+
+  const audit = {
+    log: jest.fn(),
+  };
+
   beforeEach(async () => {
     jest.resetAllMocks();
 
     const module = await Test.createTestingModule({
-      providers: [JobsService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        JobsService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: NotificationService, useValue: notifications },
+        { provide: AuditService, useValue: audit },
+      ],
     }).compile();
 
     service = module.get(JobsService);
@@ -117,14 +141,82 @@ describe('JobsService', () => {
     });
 
     it('tạo tin tuyển dụng thành công khi recruiter đã có công ty', async () => {
-      prisma.company.findUnique.mockResolvedValue({ id: 'comp-1', ownerId: dto.recruiterId });
+      prisma.company.findUnique.mockResolvedValue({
+        id: 'comp-1',
+        ownerId: dto.recruiterId,
+        isTrusted: false,
+      });
       prisma.job.create.mockResolvedValue({ id: 'job-1', ...dto, companyId: 'comp-1' });
 
       const result = await service.create(dto);
 
       expect(result).toHaveProperty('id', 'job-1');
-      const createCall = prisma.job.create.mock.calls[0] as [{ data: { companyId: string } }];
+      const createCall = prisma.job.create.mock.calls[0] as [
+        { data: { companyId: string; status: JobStatus } },
+      ];
       expect(createCall[0].data.companyId).toBe('comp-1');
+      expect(createCall[0].data.status).toBe(JobStatus.DRAFT);
+    });
+
+    it('BR-09: công ty tin cậy tạo tin với trạng thái gửi duyệt sẽ tự động APPROVED (AUTO_TRUSTED)', async () => {
+      prisma.company.findUnique.mockResolvedValue({
+        id: 'comp-1',
+        ownerId: dto.recruiterId,
+        isTrusted: true,
+      });
+      prisma.job.create.mockResolvedValue({
+        id: 'job-auto-1',
+        ...dto,
+        companyId: 'comp-1',
+        status: JobStatus.APPROVED,
+        approvalSource: ApprovalSource.AUTO_TRUSTED,
+        approvedAt: new Date(),
+      });
+
+      const result = await service.create({ ...dto, status: JobStatus.PENDING });
+
+      expect(result.status).toBe(JobStatus.APPROVED);
+      const createCall = prisma.job.create.mock.calls[0] as [
+        { data: { status: JobStatus; approvalSource: ApprovalSource; approvedAt: Date } },
+      ];
+      expect(createCall[0].data.status).toBe(JobStatus.APPROVED);
+      expect(createCall[0].data.approvalSource).toBe(ApprovalSource.AUTO_TRUSTED);
+      expect(createCall[0].data.approvedAt).toBeInstanceOf(Date);
+      expect(notifications.notify).toHaveBeenCalledWith(
+        dto.recruiterId,
+        NotificationType.JOB_AUTO_APPROVED,
+        { jobId: 'job-auto-1', jobTitle: dto.title },
+      );
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: AuditAction.JOB_AUTO_APPROVED,
+          entityType: AuditEntity.JOB,
+          entityId: 'job-auto-1',
+        }),
+      );
+    });
+
+    it('BR-09: công ty chưa tin cậy tạo tin gửi duyệt vẫn vào trạng thái PENDING', async () => {
+      prisma.company.findUnique.mockResolvedValue({
+        id: 'comp-1',
+        ownerId: dto.recruiterId,
+        isTrusted: false,
+      });
+      prisma.job.create.mockResolvedValue({
+        id: 'job-pending-1',
+        ...dto,
+        companyId: 'comp-1',
+        status: JobStatus.PENDING,
+      });
+
+      await service.create({ ...dto, status: JobStatus.PENDING });
+
+      const createCall = prisma.job.create.mock.calls[0] as [
+        { data: { status: JobStatus; approvalSource?: ApprovalSource } },
+      ];
+      expect(createCall[0].data.status).toBe(JobStatus.PENDING);
+      expect(createCall[0].data.approvalSource).toBeUndefined();
+      expect(notifications.notify).not.toHaveBeenCalled();
     });
   });
 
@@ -284,7 +376,7 @@ describe('JobsService', () => {
         id: 'job-2',
         title: 'Draft Title',
         status: JobStatus.DRAFT,
-        company: { ownerId },
+        company: { ownerId, isTrusted: false },
       };
       prisma.job.findFirst.mockResolvedValue(mockDraftJob);
       prisma.job.update.mockResolvedValue({ ...mockDraftJob, title: 'Updated Draft' });
@@ -293,6 +385,86 @@ describe('JobsService', () => {
 
       const updateCall = prisma.job.update.mock.calls[0] as [{ data: { status?: JobStatus } }];
       expect(updateCall[0].data.status).toBeUndefined();
+    });
+
+    it('BR-09: công ty tin cậy sửa nội dung quan trọng của tin APPROVED giữ nguyên APPROVED và ghi audit log', async () => {
+      const trustedApprovedJob = {
+        id: 'job-3',
+        companyId: 'comp-1',
+        title: 'Old Title',
+        status: JobStatus.APPROVED,
+        approvedAt: new Date('2026-01-01T00:00:00Z'),
+        company: { ownerId, isTrusted: true },
+      };
+      prisma.job.findFirst.mockResolvedValue(trustedApprovedJob);
+      prisma.job.update.mockResolvedValue({ ...trustedApprovedJob, title: 'Updated Trusted' });
+
+      await service.update('job-3', ownerId, { title: 'Updated Trusted' });
+
+      const updateCall = prisma.job.update.mock.calls[0] as [
+        { data: { status?: JobStatus; approvedAt: Date } },
+      ];
+      expect(updateCall[0].data.status).toBeUndefined();
+      expect(updateCall[0].data.approvedAt).toEqual(trustedApprovedJob.approvedAt);
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: AuditAction.JOB_UPDATED_BY_TRUSTED,
+          entityType: AuditEntity.JOB,
+          entityId: 'job-3',
+        }),
+      );
+    });
+  });
+
+  describe('submit (BR-09)', () => {
+    const ownerId = 'recruiter-1';
+
+    it('công ty tin cậy gửi duyệt tin DRAFT -> tự động APPROVED (AUTO_TRUSTED)', async () => {
+      const draftJob = {
+        id: 'job-1',
+        companyId: 'comp-1',
+        title: 'Backend Engineer',
+        status: JobStatus.DRAFT,
+        company: { ownerId, isTrusted: true },
+      };
+      prisma.job.findFirst.mockResolvedValue(draftJob);
+      prisma.job.update.mockResolvedValue({
+        ...draftJob,
+        status: JobStatus.APPROVED,
+        approvalSource: ApprovalSource.AUTO_TRUSTED,
+      });
+
+      const result = await service.submit('job-1', ownerId);
+
+      expect(result.status).toBe(JobStatus.APPROVED);
+      const updateCall = prisma.job.update.mock.calls[0] as [
+        { data: { status: JobStatus; approvalSource: ApprovalSource; approvedAt: Date } },
+      ];
+      expect(updateCall[0].data.status).toBe(JobStatus.APPROVED);
+      expect(updateCall[0].data.approvalSource).toBe(ApprovalSource.AUTO_TRUSTED);
+      expect(updateCall[0].data.approvedAt).toBeInstanceOf(Date);
+      expect(notifications.notify).toHaveBeenCalledWith(
+        ownerId,
+        NotificationType.JOB_AUTO_APPROVED,
+        { jobId: 'job-1', jobTitle: 'Backend Engineer' },
+      );
+    });
+
+    it('công ty chưa tin cậy gửi duyệt tin DRAFT -> chuyển sang PENDING', async () => {
+      const draftJob = {
+        id: 'job-2',
+        companyId: 'comp-2',
+        title: 'Frontend Engineer',
+        status: JobStatus.DRAFT,
+        company: { ownerId, isTrusted: false },
+      };
+      prisma.job.findFirst.mockResolvedValue(draftJob);
+      prisma.job.update.mockResolvedValue({ ...draftJob, status: JobStatus.PENDING });
+
+      const result = await service.submit('job-2', ownerId);
+
+      expect(result.status).toBe(JobStatus.PENDING);
+      expect(notifications.notify).not.toHaveBeenCalled();
     });
   });
 

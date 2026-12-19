@@ -30,6 +30,8 @@ model User {
   cvs              Cv[]
   applications     Application[]              @relation("CandidateApplications")
   statusChanges    ApplicationStatusHistory[]
+  jobReports       JobReport[]                @relation("ReportReporter")
+  resolvedReports  JobReport[]                @relation("ReportResolver")
 
   @@map("users")
 }
@@ -62,18 +64,41 @@ enum JobLevel {
   MANAGER
 }
 
+enum ApprovalSource {
+  ADMIN
+  AUTO_TRUSTED
+}
+
+enum ReportReason {
+  SCAM
+  MISLEADING
+  DUPLICATE
+  INAPPROPRIATE
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
 model Company {
-  id          String   @id @default(uuid())
-  ownerId     String   @unique // 1 Recruiter = 1 công ty (UC13)
-  name        String
-  description String?
-  website     String?
-  logoUrl     String? // lưu qua StorageService
-  address     String?
-  industry    String?
-  size        String? // vd: "1-50", "51-200"
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             String    @id @default(uuid())
+  ownerId        String    @unique // 1 Recruiter = 1 công ty (UC13)
+  name           String
+  description    String?
+  website        String?
+  logoUrl        String? // lưu qua StorageService
+  address        String?
+  industry       String?
+  size           String? // vd: "1-50", "51-200"
+  isTrusted      Boolean   @default(false)
+  trustedAt      DateTime?
+  trustLocked    Boolean   @default(false) // Admin tắt tin cậy bằng tay
+  violationCount Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   owner User  @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   jobs  Job[]
@@ -82,29 +107,32 @@ model Company {
 }
 
 model Job {
-  id           String    @id @default(uuid())
-  companyId    String
-  title        String
-  description  String
-  requirements String?
-  benefits     String?
-  location     String
-  skills       String[]
-  salaryMin    Int? // VND/tháng, null = thỏa thuận
-  salaryMax    Int?
-  jobType      JobType
-  level        JobLevel
-  status       JobStatus @default(DRAFT)
-  rejectReason String? // UC23
-  deadline     DateTime? // hết hạn nộp đơn (BR-03)
-  approvedAt   DateTime?
-  closedAt     DateTime?
-  deletedAt    DateTime? // xóa mềm (BR-05)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id                String          @id @default(uuid())
+  companyId         String
+  title             String
+  description       String
+  requirements      String?
+  benefits          String?
+  location          String
+  skills            String[]
+  salaryMin         Int? // VND/tháng, null = thỏa thuận
+  salaryMax         Int?
+  jobType           JobType
+  level             JobLevel
+  status            JobStatus       @default(DRAFT)
+  rejectReason      String? // UC23
+  deadline          DateTime? // hết hạn nộp đơn (BR-03)
+  approvedAt        DateTime?
+  approvalSource    ApprovalSource? // null khi chưa từng được duyệt
+  hiddenByReportsAt DateTime? // khác null = đang bị tự ẩn do báo cáo
+  closedAt          DateTime?
+  deletedAt         DateTime? // xóa mềm (BR-05)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
   applications Application[]
+  reports      JobReport[]
 
   @@index([companyId])
   @@index([status, deletedAt, createdAt]) // danh sách công khai
@@ -114,6 +142,27 @@ model Job {
   @@index([salaryMin, salaryMax])
   @@index([skills], type: Gin) // lọc skills bằng hasSome
   @@map("jobs")
+}
+
+model JobReport {
+  id           String       @id @default(uuid())
+  jobId        String
+  reporterId   String
+  reason       ReportReason
+  description  String?
+  status       ReportStatus @default(OPEN)
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime     @default(now())
+
+  job        Job   @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  reporter   User  @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Restrict)
+  resolvedBy User? @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: Restrict)
+
+  @@unique([jobId, reporterId])
+  @@index([jobId, status])
+  @@index([status, createdAt])
+  @@map("job_reports")
 }
 
 model RefreshToken {
@@ -138,6 +187,11 @@ enum NotificationType {
   INTERVIEW_SCHEDULED
   INTERVIEW_RESCHEDULED
   INTERVIEW_CANCELLED
+  JOB_AUTO_APPROVED
+  JOB_HIDDEN_BY_REPORTS
+  JOB_TAKEN_DOWN
+  COMPANY_TRUST_GRANTED
+  COMPANY_TRUST_REVOKED
 }
 
 model Notification {

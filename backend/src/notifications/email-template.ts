@@ -61,6 +61,62 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
       text: `Chào ${fullName},\n\nỨng viên ${candidateName} đã rút đơn ứng tuyển vị trí ${jobTitle}.${reasonLine}`,
     };
   }
+  if (event.type === 'JOB_AUTO_APPROVED') {
+    const { jobTitle } = event.payload;
+    return {
+      subject: 'Tin tuyển dụng đã được tự động duyệt',
+      text: [
+        greeting,
+        `Tin tuyển dụng “${jobTitle}” của công ty bạn đã được tự động phê duyệt và hiển thị công khai nhờ trạng thái Công ty tin cậy.`,
+        signature,
+      ].join('\n\n'),
+    };
+  }
+  if (event.type === 'JOB_HIDDEN_BY_REPORTS') {
+    const { jobTitle } = event.payload;
+    return {
+      subject: 'Tin tuyển dụng tạm ẩn do nhận nhiều báo cáo',
+      text: [
+        greeting,
+        `Tin tuyển dụng “${jobTitle}” đã tạm thời chuyển sang trạng thái chờ duyệt do nhận nhiều báo cáo từ ứng viên. Quản trị viên sẽ xem xét và phản hồi trong thời gian sớm nhất.`,
+        signature,
+      ].join('\n\n'),
+    };
+  }
+  if (event.type === 'JOB_TAKEN_DOWN') {
+    const { jobTitle, reason } = event.payload;
+    return {
+      subject: 'Tin tuyển dụng đã bị gỡ bỏ',
+      text: [
+        greeting,
+        `Tin tuyển dụng “${jobTitle}” đã bị quản trị viên gỡ bỏ khỏi hệ thống.\nLý do: ${reason}`,
+        signature,
+      ].join('\n\n'),
+    };
+  }
+  if (event.type === 'COMPANY_TRUST_GRANTED') {
+    const { companyName } = event.payload;
+    return {
+      subject: 'Công ty đã đạt trạng thái Công ty tin cậy',
+      text: [
+        greeting,
+        `Chúc mừng! Công ty ${companyName} đã đạt trạng thái Công ty tin cậy. Các tin tuyển dụng tiếp theo của công ty sẽ được tự động phê duyệt khi gửi đăng.`,
+        signature,
+      ].join('\n\n'),
+    };
+  }
+  if (event.type === 'COMPANY_TRUST_REVOKED') {
+    const { companyName, reason } = event.payload;
+    const reasonLine = reason ? `\nLý do: ${reason}` : '';
+    return {
+      subject: 'Trạng thái Công ty tin cậy đã bị thu hồi',
+      text: [
+        greeting,
+        `Trạng thái Công ty tin cậy của ${companyName} đã bị thu hồi.${reasonLine}\nCác tin tuyển dụng mới sẽ quay lại quy trình chờ quản trị viên duyệt thủ công.`,
+        signature,
+      ].join('\n\n'),
+    };
+  }
 
   const { jobTitle, scheduledAt, location } = event.payload;
   const time = new Intl.DateTimeFormat('vi-VN', {

@@ -77,6 +77,10 @@ export const router = createBrowserRouter([
         children: [
           { path: 'admin', element: <AdminPage key="admin-default" /> },
           { path: 'admin/jobs', element: <AdminPage key="admin-jobs" initialTab="jobs" /> },
+          {
+            path: 'admin/companies',
+            element: <AdminPage key="admin-companies" initialTab="companies" />,
+          },
           { path: 'admin/users', element: <AdminPage key="admin-users" initialTab="users" /> },
           { path: 'admin/dashboard', element: <AdminDashboardPage /> },
           { path: 'admin/audit-logs', element: <AuditLogsPage /> },

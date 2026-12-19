@@ -279,16 +279,22 @@ export function RecruiterJobsPage() {
     setSaving(true);
     try {
       if (formMode === 'create') {
-        await createJob({
+        const created = await createJob({
           recruiterId: ownerId,
           ...basePayload,
           status: form.initialStatus,
         });
-        setSuccessMsg(
-          form.initialStatus === 'PENDING'
-            ? 'Đã tạo tin tuyển dụng và gửi chờ Admin duyệt (PENDING)!'
-            : 'Đã lưu tin tuyển dụng dưới dạng Bản nháp (DRAFT)!',
-        );
+        if (created.status === 'APPROVED') {
+          setSuccessMsg(
+            'Đã tạo tin tuyển dụng! Tin đã được tự động duyệt và hiển thị công khai (Công ty tin cậy).',
+          );
+        } else {
+          setSuccessMsg(
+            form.initialStatus === 'PENDING'
+              ? 'Đã tạo tin tuyển dụng và gửi chờ Admin duyệt (PENDING)!'
+              : 'Đã lưu tin tuyển dụng dưới dạng Bản nháp (DRAFT)!',
+          );
+        }
       } else if (formMode === 'edit' && editingJob) {
         const wasApproved = editingJob.status === 'APPROVED';
         const diffPayload: UpdateJobPayload = {};
@@ -362,8 +368,14 @@ export function RecruiterJobsPage() {
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      await submitJob(job.id);
-      setSuccessMsg(`Đã gửi tin "${job.title}" sang trạng thái Chờ duyệt!`);
+      const updated = await submitJob(job.id);
+      if (updated.status === 'APPROVED') {
+        setSuccessMsg(
+          `Tin "${job.title}" đã được tự động duyệt và hiển thị công khai (Công ty tin cậy)!`,
+        );
+      } else {
+        setSuccessMsg(`Đã gửi tin "${job.title}" sang trạng thái Chờ duyệt!`);
+      }
       setReloadKey((k) => k + 1);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Không thể gửi duyệt tin tuyển dụng');
@@ -425,7 +437,11 @@ export function RecruiterJobsPage() {
             <h1 className="rms-page-title">Quản lý tin tuyển dụng</h1>
             <p className="rms-muted">
               {company
-                ? `Doanh nghiệp: ${company.name} — Tạo mới, chỉnh sửa, đóng hoặc xóa các tin tuyển dụng của công ty`
+                ? `Doanh nghiệp: ${company.name} — ${
+                    company.isTrusted
+                      ? 'Công ty tin cậy (tin gửi đăng được tự động duyệt)'
+                      : 'Tin sẽ được Admin duyệt trước khi hiển thị'
+                  }`
                 : 'Quản lý toàn bộ các vị trí tuyển dụng thuộc doanh nghiệp của bạn'}
             </p>
           </div>
@@ -508,7 +524,7 @@ export function RecruiterJobsPage() {
               </button>
             </div>
 
-            {formMode === 'edit' && editingJob?.status === 'APPROVED' && (
+            {formMode === 'edit' && editingJob?.status === 'APPROVED' && !company.isTrusted && (
               <div className="rms-alert rms-alert-warning" role="note">
                 <div>
                   <strong>Lưu ý:</strong> Tin tuyển dụng này đang ở trạng thái{' '}
@@ -853,7 +869,11 @@ export function RecruiterJobsPage() {
                                 )}
                               </h2>
                               <span className={getStatusBadgeClass(job.status)}>
-                                {JOB_STATUS_LABELS[job.status]}
+                                {job.status === 'APPROVED' && job.approvalSource === 'AUTO_TRUSTED'
+                                  ? '⚡ Đã tự động duyệt'
+                                  : job.status === 'PENDING' && job.hiddenByReportsAt
+                                    ? '🚩 Bị ẩn do báo cáo'
+                                    : JOB_STATUS_LABELS[job.status]}
                               </span>
                             </div>
                           </div>
@@ -865,7 +885,7 @@ export function RecruiterJobsPage() {
 
                         {job.status === 'REJECTED' && job.rejectReason && (
                           <div className="rms-reject-reason-box">
-                            <strong>Lý do từ chối:</strong> {job.rejectReason}
+                            <strong>Bị từ chối / gỡ tin:</strong> {job.rejectReason}
                           </div>
                         )}
 

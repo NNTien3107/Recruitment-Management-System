@@ -26,6 +26,7 @@ export const navItemsByRole: Record<Role, NavItem[]> = {
   ADMIN: [
     { to: '/admin/dashboard', label: 'Tổng quan hệ thống' },
     { to: '/admin/jobs', label: 'Duyệt tin tuyển dụng' },
+    { to: '/admin/companies', label: 'Công ty tin cậy' },
     { to: '/admin/users', label: 'Quản lý người dùng' },
     { to: '/admin/audit-logs', label: 'Nhật ký hoạt động' },
   ],

@@ -28,6 +28,8 @@ const envSchema = z
     SMTP_PASS: z.string().min(1).optional(),
     SMTP_FROM: z.email().optional(),
     STORAGE_DIR: z.string().default('uploads'),
+    TRUST_CLEAN_JOB_THRESHOLD: z.coerce.number().int().min(1).default(3),
+    REPORT_AUTO_HIDE_THRESHOLD: z.coerce.number().int().min(1).default(3),
   })
   .superRefine((config, ctx) => {
     if (config.SMTP_HOST && !config.SMTP_FROM) {
