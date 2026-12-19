@@ -464,7 +464,7 @@ describe('AdminService', () => {
         data: {
           status: ReportStatus.RESOLVED,
           resolvedById: 'admin-1',
-          resolvedAt: expect.any(Date),
+          resolvedAt: expect.any(Date) as Date,
         },
       });
       expect(prisma.company.update).toHaveBeenCalledWith({
@@ -522,7 +522,7 @@ describe('AdminService', () => {
       expect(prisma.company.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: 'comp-1' },
-          data: { isTrusted: true, trustedAt: expect.any(Date), trustLocked: false },
+          data: { isTrusted: true, trustedAt: expect.any(Date) as Date, trustLocked: false },
         }),
       );
       expect(notifications.notify).toHaveBeenCalledWith(

@@ -100,7 +100,7 @@ describe('TrustService (BR-11)', () => {
       where: { id: 'comp-1' },
       data: {
         isTrusted: true,
-        trustedAt: expect.any(Date),
+        trustedAt: expect.any(Date) as Date,
       },
     });
     expect(notifications.notify).toHaveBeenCalledWith(
