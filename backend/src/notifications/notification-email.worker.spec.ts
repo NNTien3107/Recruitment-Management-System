@@ -15,11 +15,15 @@ describe(NotificationEmailWorker.name, () => {
       scheduledAt: '2026-11-16T04:00:00.000Z',
       location: 'Văn phòng',
     },
-    user: { email: 'candidate@example.com', fullName: 'Ứng Viên' },
+    user: { email: 'candidate@example.com', fullName: 'Ứng Viên', role: 'CANDIDATE' },
     emailAttempts: 0,
     emailNextAttemptAt: now,
   };
 
+  const recruiter = { email: 'recruiter@example.com', fullName: 'Minh Trần', role: 'RECRUITER' };
+  const job = { jobId: 'job-id', jobTitle: 'Kỹ sư phần mềm' };
+  const company = { companyId: 'company-id', companyName: 'Công nghệ Việt' };
+  const reason = 'Thông tin lương không chính xác';
   const findMany = jest.fn();
   const updateMany = jest.fn();
   const send = jest.fn();
@@ -91,6 +95,58 @@ describe(NotificationEmailWorker.name, () => {
     });
   });
 
+  it.each([
+    ['JOB_AUTO_APPROVED', job, 'Tin tuyển dụng đã được tự động duyệt', job.jobTitle],
+    ['JOB_HIDDEN_BY_REPORTS', job, 'Tin tuyển dụng tạm ẩn để xem xét báo cáo', job.jobTitle],
+    ['JOB_TAKEN_DOWN', { ...job, reason }, 'Thông báo gỡ tin tuyển dụng', reason],
+    [
+      'COMPANY_TRUST_GRANTED',
+      company,
+      'Thông báo cấp trạng thái công ty tin cậy',
+      company.companyName,
+    ],
+    [
+      'COMPANY_TRUST_REVOKED',
+      { ...company, reason },
+      'Thông báo thu hồi trạng thái công ty tin cậy',
+      reason,
+    ],
+  ] as const)(
+    'delivers %s to the recruiter and marks it sent',
+    async (type, payload, subject, detail) => {
+      findMany.mockResolvedValueOnce([{ ...notification, type, payload, user: recruiter }]);
+
+      await worker.deliverPending();
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(recruiter.email, subject, expect.stringContaining(detail));
+      expect(updateMany).toHaveBeenLastCalledWith({
+        where: { id: notification.id, emailNextAttemptAt: new Date(now.getTime() + 300_000) },
+        data: { emailSentAt: now, emailNextAttemptAt: null },
+      });
+    },
+  );
+
+  it.each(['CANDIDATE', 'ADMIN'])(
+    'skips a misdirected recruiter email to %s and continues the batch',
+    async (role) => {
+      const event = { ...notification, type: 'JOB_HIDDEN_BY_REPORTS', payload: job };
+      findMany.mockResolvedValueOnce([
+        { ...event, user: { ...notification.user, role } },
+        { ...event, id: 'next', user: recruiter },
+      ]);
+
+      await worker.deliverPending();
+
+      expect(updateMany).toHaveBeenNthCalledWith(2, {
+        where: { id: notification.id, emailNextAttemptAt: new Date(now.getTime() + 300_000) },
+        data: { emailNextAttemptAt: null },
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(recruiter.email, expect.any(String), expect.any(String));
+    },
+  );
+
   it('renders and sends APPLICATION_WITHDRAWN email to recruiter with candidate name and reason (M2)', async () => {
     findMany.mockResolvedValueOnce([
       {
@@ -101,7 +157,7 @@ describe(NotificationEmailWorker.name, () => {
           candidateName: 'Trần Minh Khôi',
           reason: 'Đã nhận được lời mời làm việc khác',
         },
-        user: { email: 'recruiter@example.com', fullName: 'Nhà Tuyển Dụng' },
+        user: recruiter,
         emailAttempts: 0,
         emailNextAttemptAt: now,
       },

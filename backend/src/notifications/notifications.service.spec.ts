@@ -22,7 +22,17 @@ describe('NotificationService.findMine', () => {
       pageSize: 1,
     });
 
-    const where = { userId: 'current-candidate', type: { not: 'APPLICATION_WITHDRAWN' } };
+    const where = {
+      userId: 'current-candidate',
+      type: {
+        in: [
+          'APPLICATION_STATUS_CHANGED',
+          'INTERVIEW_SCHEDULED',
+          'INTERVIEW_RESCHEDULED',
+          'INTERVIEW_CANCELLED',
+        ],
+      },
+    };
     expect(findMany).toHaveBeenCalledWith({
       where,
       select: { id: true, type: true, payload: true, createdAt: true },

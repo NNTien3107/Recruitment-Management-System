@@ -3,7 +3,11 @@ import { NotificationType, Prisma } from '@prisma/client';
 import type { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { buildPaginated } from '../common/utils/pagination';
 import { PrismaService } from '../prisma/prisma.service';
-import { NotificationEvent, NotificationEvents } from './notification-events';
+import {
+  candidateNotificationTypes,
+  NotificationEvent,
+  NotificationEvents,
+} from './notification-events';
 
 @Injectable()
 export class NotificationService {
@@ -17,7 +21,7 @@ export class NotificationService {
   }
 
   async findMine(userId: string, { page, pageSize }: PaginationQueryDto) {
-    const where = { userId, type: { not: NotificationType.APPLICATION_WITHDRAWN } };
+    const where = { userId, type: { in: candidateNotificationTypes } };
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.notification.findMany({
         where,

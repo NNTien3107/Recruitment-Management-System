@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { PrismaService } from '../prisma/prisma.service';
 import { renderEmail } from './email-template';
 import { MailService } from './mail.service';
+import { recipientRole } from './notification-events';
 import { readNotificationEvent } from './notifications.service';
 
 const pollIntervalMs = 5_000;
@@ -50,7 +51,7 @@ export class NotificationEmailWorker implements OnModuleInit, OnModuleDestroy {
         payload: true,
         emailAttempts: true,
         emailNextAttemptAt: true,
-        user: { select: { email: true, fullName: true } },
+        user: { select: { email: true, fullName: true, role: true } },
       },
       orderBy: [{ emailNextAttemptAt: 'asc' }, { id: 'asc' }],
       take: 10,
@@ -67,6 +68,15 @@ export class NotificationEmailWorker implements OnModuleInit, OnModuleDestroy {
       if (claim.count === 0) continue;
 
       const where = { id, emailNextAttemptAt: leaseUntil };
+      if (user.role !== recipientRole[type]) {
+        // A role mismatch is not a transient SMTP error. Leave the row unsent for review.
+        this.logger.warn(`Dừng gửi thông báo ${id} vì vai trò người nhận không phù hợp`);
+        await this.prisma.notification.updateMany({
+          where,
+          data: { emailNextAttemptAt: null },
+        });
+        continue;
+      }
       try {
         const email = renderEmail(user.fullName, readNotificationEvent(type, payload));
         await this.mail.send(user.email, email.subject, email.text);
