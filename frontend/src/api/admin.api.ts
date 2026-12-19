@@ -35,6 +35,38 @@ export interface QueryAdminJobsParams {
   keyword?: string;
 }
 
+export interface AdminCompanyItem {
+  id: string;
+  ownerId: string;
+  name: string;
+  logoUrl?: string | null;
+  address?: string | null;
+  industry?: string | null;
+  size?: string | null;
+  isTrusted: boolean;
+  trustedAt?: string | null;
+  trustLocked: boolean;
+  violationCount: number;
+  cleanJobCount: number;
+  createdAt: string;
+  updatedAt: string;
+  owner?: {
+    id: string;
+    email: string;
+    fullName: string;
+  };
+  _count?: {
+    jobs: number;
+  };
+}
+
+export interface QueryAdminCompaniesParams {
+  page?: number;
+  pageSize?: number;
+  isTrusted?: 'true' | 'false' | '';
+  keyword?: string;
+}
+
 /**
  * Danh sách người dùng cho Admin quản lý (UC21, FR-31)
  * Kết nối: GET /api/admin/users
@@ -118,6 +150,62 @@ export async function rejectAdminJob(id: string, reason: string): Promise<JobIte
       method: 'PATCH',
       body: JSON.stringify({ reason }),
     },
+  );
+  return res.data;
+}
+
+/**
+ * Gỡ tin tuyển dụng đã duyệt hoặc đang bị tự ẩn kèm lý do (UC29)
+ * Kết nối: PATCH /api/admin/jobs/:id/takedown
+ */
+export async function takedownAdminJob(id: string, reason: string): Promise<JobItem> {
+  const res = await apiRequest<ApiResponse<JobItem>>(
+    `/admin/jobs/${encodeURIComponent(id)}/takedown`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ reason }),
+    },
+  );
+  return res.data;
+}
+
+/**
+ * Danh sách công ty dành cho Admin quản lý độ tin cậy (UC29)
+ * Kết nối: GET /api/admin/companies
+ */
+export async function fetchAdminCompanies(
+  params: QueryAdminCompaniesParams = {},
+): Promise<PaginatedResponse<AdminCompanyItem>> {
+  const queryString = buildQueryString({
+    page: params.page ?? 1,
+    pageSize: params.pageSize ?? 10,
+    isTrusted: params.isTrusted || undefined,
+    keyword: params.keyword,
+  });
+
+  return apiRequest<PaginatedResponse<AdminCompanyItem>>(`/admin/companies${queryString}`);
+}
+
+/**
+ * Bật trạng thái Công ty tin cậy bằng tay (UC29)
+ * Kết nối: PATCH /api/admin/companies/:id/trust
+ */
+export async function trustAdminCompany(id: string): Promise<AdminCompanyItem> {
+  const res = await apiRequest<ApiResponse<AdminCompanyItem>>(
+    `/admin/companies/${encodeURIComponent(id)}/trust`,
+    { method: 'PATCH' },
+  );
+  return res.data;
+}
+
+/**
+ * Tắt và khóa trạng thái Công ty tin cậy bằng tay (UC29)
+ * Kết nối: PATCH /api/admin/companies/:id/untrust
+ */
+export async function untrustAdminCompany(id: string): Promise<AdminCompanyItem> {
+  const res = await apiRequest<ApiResponse<AdminCompanyItem>>(
+    `/admin/companies/${encodeURIComponent(id)}/untrust`,
+    { method: 'PATCH' },
   );
   return res.data;
 }

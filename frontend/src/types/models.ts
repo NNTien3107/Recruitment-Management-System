@@ -2,6 +2,8 @@ export type Role = 'CANDIDATE' | 'RECRUITER' | 'ADMIN';
 
 export type JobStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'CLOSED';
 
+export type ApprovalSource = 'ADMIN' | 'AUTO_TRUSTED';
+
 export type JobType = 'FULL_TIME' | 'PART_TIME' | 'INTERNSHIP' | 'CONTRACT' | 'REMOTE';
 
 export type JobLevel = 'INTERN' | 'FRESHER' | 'JUNIOR' | 'MIDDLE' | 'SENIOR' | 'LEAD' | 'MANAGER';
@@ -35,6 +37,10 @@ export interface CompanySummary {
   size?: string | null;
   website?: string | null;
   description?: string | null;
+  isTrusted?: boolean;
+  trustedAt?: string | null;
+  trustLocked?: boolean;
+  violationCount?: number;
 }
 
 export interface CompanyDetail extends CompanySummary {
@@ -69,6 +75,9 @@ export interface JobItem {
   rejectReason?: string | null;
   deadline?: string | null;
   approvedAt?: string | null;
+  approvalSource?: ApprovalSource | null;
+  hiddenByReportsAt?: string | null;
+  openReportsCount?: number;
   closedAt?: string | null;
   createdAt: string;
   updatedAt: string;

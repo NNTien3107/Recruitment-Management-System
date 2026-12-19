@@ -4,9 +4,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ApplicationStatus, JobStatus, Prisma } from '@prisma/client';
+import {
+  ApplicationStatus,
+  ApprovalSource,
+  JobStatus,
+  NotificationType,
+  Prisma,
+} from '@prisma/client';
+import { AuditAction, AuditEntity } from '../audit/audit.constants';
+import { AuditService } from '../audit/audit.service';
 import { buildPaginated } from '../common/utils/pagination';
 import { getStartOfVietnamDay } from '../common/utils/vietnam-date';
+import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateJobDto } from './dto/create-job.dto';
 import { JobSort, QueryJobsDto } from './dto/query-jobs.dto';
@@ -15,7 +24,11 @@ import { canTransitionJobStatus } from './utils/job-state-machine';
 
 @Injectable()
 export class JobsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationService,
+    private readonly audit: AuditService,
+  ) {}
 
   /**
    * Tạo tin tuyển dụng mới (UC14, BR-04)
@@ -47,7 +60,11 @@ export class JobsService {
       throw new BadRequestException('Trạng thái khởi tạo chỉ được là DRAFT hoặc PENDING');
     }
 
-    return this.prisma.job.create({
+    // BR-09: Công ty tin cậy gửi duyệt sẽ được tự động duyệt (AUTO_TRUSTED)
+    const isAutoApproved = initialStatus === JobStatus.PENDING && Boolean(company.isTrusted);
+    const resolvedStatus = isAutoApproved ? JobStatus.APPROVED : initialStatus;
+
+    const createdJob = await this.prisma.job.create({
       data: {
         companyId: company.id,
         title: dto.title,
@@ -60,7 +77,11 @@ export class JobsService {
         salaryMax: dto.salaryMax,
         jobType: dto.jobType,
         level: dto.level,
-        status: initialStatus,
+        status: resolvedStatus,
+        ...(isAutoApproved && {
+          approvedAt: new Date(),
+          approvalSource: ApprovalSource.AUTO_TRUSTED,
+        }),
         deadline: dto.deadline,
       },
       include: {
@@ -74,6 +95,25 @@ export class JobsService {
         },
       },
     });
+
+    if (isAutoApproved) {
+      await this.notifications.notify(company.ownerId, NotificationType.JOB_AUTO_APPROVED, {
+        jobId: createdJob.id,
+        jobTitle: createdJob.title,
+      });
+      await this.audit.log({
+        action: AuditAction.JOB_AUTO_APPROVED,
+        actorId: dto.recruiterId,
+        entityType: AuditEntity.JOB,
+        entityId: createdJob.id,
+        metadata: {
+          companyId: company.id,
+          approvalSource: ApprovalSource.AUTO_TRUSTED,
+        },
+      });
+    }
+
+    return createdJob;
   }
 
   /**
@@ -281,6 +321,7 @@ export class JobsService {
             size: true,
             industry: true,
             ownerId: true,
+            isTrusted: true,
           },
         },
       },
@@ -325,17 +366,21 @@ export class JobsService {
       'jobType',
       'level',
     ];
-    const isEditingImportant = importantFields.some((field) => dto[field] !== undefined);
+    const changedImportantFields = importantFields.filter((field) => dto[field] !== undefined);
+    const isEditingImportant = changedImportantFields.length > 0;
 
     let nextStatus: JobStatus | undefined;
     let approvedAt = job.approvedAt;
+    const isTrustedApprovedEdit =
+      job.status === JobStatus.APPROVED && isEditingImportant && Boolean(job.company.isTrusted);
 
-    if (job.status === JobStatus.APPROVED && isEditingImportant) {
+    // BR-08 & BR-09: Công ty tin cậy sửa tin APPROVED giữ nguyên APPROVED; công ty thường quay về PENDING
+    if (job.status === JobStatus.APPROVED && isEditingImportant && !job.company.isTrusted) {
       nextStatus = JobStatus.PENDING; // Tự động quay về PENDING chờ Admin duyệt lại
       approvedAt = null;
     }
 
-    return this.prisma.job.update({
+    const updatedJob = await this.prisma.job.update({
       where: { id },
       data: {
         ...dto,
@@ -352,10 +397,26 @@ export class JobsService {
         },
       },
     });
+
+    if (isTrustedApprovedEdit) {
+      await this.audit.log({
+        action: AuditAction.JOB_UPDATED_BY_TRUSTED,
+        actorId: recruiterId,
+        entityType: AuditEntity.JOB,
+        entityId: id,
+        metadata: {
+          companyId: job.companyId,
+          changedFields: changedImportantFields,
+        },
+      });
+    }
+
+    return updatedJob;
   }
 
   /**
-   * Gửi tin tuyển dụng chờ Admin duyệt (chỉ từ DRAFT hoặc REJECTED -> PENDING)
+   * Gửi tin tuyển dụng chờ duyệt (chỉ từ DRAFT hoặc REJECTED).
+   * BR-09: Công ty tin cậy tự động chuyển APPROVED (AUTO_TRUSTED), công ty thường chuyển PENDING.
    */
   async submit(id: string, recruiterId: string) {
     const job = await this.findOne(id);
@@ -364,20 +425,28 @@ export class JobsService {
       throw new ForbiddenException('Bạn chỉ có quyền gửi duyệt tin tuyển dụng của công ty mình');
     }
 
+    const isAutoApproved = Boolean(job.company.isTrusted);
+    const targetStatus = isAutoApproved ? JobStatus.APPROVED : JobStatus.PENDING;
+
     if (
       (job.status !== JobStatus.DRAFT && job.status !== JobStatus.REJECTED) ||
-      !canTransitionJobStatus(job.status, JobStatus.PENDING)
+      !canTransitionJobStatus(job.status, targetStatus)
     ) {
       throw new BadRequestException(
         'Chỉ có thể gửi duyệt tin tuyển dụng đang ở trạng thái Bản nháp hoặc Bị từ chối',
       );
     }
 
-    return this.prisma.job.update({
+    const updatedJob = await this.prisma.job.update({
       where: { id },
       data: {
-        status: JobStatus.PENDING,
+        status: targetStatus,
         rejectReason: null,
+        ...(isAutoApproved && {
+          approvedAt: new Date(),
+          approvalSource: ApprovalSource.AUTO_TRUSTED,
+          hiddenByReportsAt: null,
+        }),
       },
       include: {
         company: {
@@ -389,6 +458,26 @@ export class JobsService {
         },
       },
     });
+
+    if (isAutoApproved) {
+      await this.notifications.notify(job.company.ownerId, NotificationType.JOB_AUTO_APPROVED, {
+        jobId: updatedJob.id,
+        jobTitle: updatedJob.title,
+      });
+      await this.audit.log({
+        action: AuditAction.JOB_AUTO_APPROVED,
+        actorId: recruiterId,
+        entityType: AuditEntity.JOB,
+        entityId: updatedJob.id,
+        metadata: {
+          companyId: job.companyId,
+          approvalSource: ApprovalSource.AUTO_TRUSTED,
+          fromStatus: job.status,
+        },
+      });
+    }
+
+    return updatedJob;
   }
 
   /**
