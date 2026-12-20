@@ -10,6 +10,7 @@ import { CandidateNotificationsPage } from '../features/notifications/CandidateN
 import { RecruiterDashboardPage } from '../features/recruiter/RecruiterDashboardPage';
 import { MainLayout } from '../layouts/MainLayout';
 import { AdminPage } from '../pages/AdminPage';
+import { AdminReportsPage } from '../pages/AdminReportsPage';
 import { ApplicationHistoryPage } from '../pages/candidate/ApplicationHistoryPage';
 import { CvsPage } from '../pages/candidate/CvsPage';
 import { ProfilePage } from '../pages/candidate/ProfilePage';
@@ -77,6 +78,7 @@ export const router = createBrowserRouter([
         children: [
           { path: 'admin', element: <AdminPage key="admin-default" /> },
           { path: 'admin/jobs', element: <AdminPage key="admin-jobs" initialTab="jobs" /> },
+          { path: 'admin/reports', element: <AdminReportsPage /> },
           {
             path: 'admin/companies',
             element: <AdminPage key="admin-companies" initialTab="companies" />,

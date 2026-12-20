@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { fetchJobById } from '../api/jobs.api';
 import { ApplyJobModal } from '../components/common/ApplyJobModal';
+import { ReportJobModal } from '../components/common/ReportJobModal';
 import { AppLink } from '../components/Router';
 import {
   BanknoteIcon,
@@ -29,13 +30,18 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [applyModalJobId, setApplyModalJobId] = useState<string | null>(null);
   const [appliedForJobId, setAppliedForJobId] = useState<string | null>(null);
+  const [reportModalJobId, setReportModalJobId] = useState<string | null>(null);
+  const [reportedForJobId, setReportedForJobId] = useState<string | null>(null);
   const [applyFeedback, setApplyFeedback] = useState<{
     jobId: string;
     type: 'success' | 'error';
     text: string;
+    showApplicationsLink?: boolean;
   } | null>(null);
 
   const hasApplied = appliedForJobId === jobId;
+  const hasReported = reportedForJobId === jobId;
+  const isCandidate = auth?.user?.role === 'CANDIDATE';
   const currentFeedback = applyFeedback?.jobId === jobId ? applyFeedback : null;
 
   useEffect(() => {
@@ -170,6 +176,19 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
           >
             {hasApplied ? 'Đã ứng tuyển' : 'Ứng tuyển ngay'}
           </button>
+          {isCandidate && job.status === 'APPROVED' && (
+            <button
+              type="button"
+              className="rms-btn rms-btn-outline rms-btn-sm"
+              disabled={hasReported}
+              onClick={() => {
+                setApplyFeedback(null);
+                setReportModalJobId(job.id);
+              }}
+            >
+              {hasReported ? 'Đã báo cáo' : 'Báo cáo tin'}
+            </button>
+          )}
           <span className="rms-detail-posted-date">
             Đăng ngày: {formatDate(job.approvedAt || job.createdAt)}
           </span>
@@ -185,7 +204,7 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
         >
           <div>
             {currentFeedback.text}{' '}
-            {currentFeedback.type === 'success' && (
+            {currentFeedback.type === 'success' && currentFeedback.showApplicationsLink !== false && (
               <AppLink to="/candidate/applications" style={{ fontWeight: 600 }}>
                 Xem lịch sử ứng tuyển →
               </AppLink>
@@ -215,7 +234,30 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
             jobId: job.id,
             type: 'success',
             text: `Đã nộp hồ sơ ứng tuyển cho vị trí "${job.title}" thành công!`,
+            showApplicationsLink: true,
           });
+        }}
+      />
+
+      <ReportJobModal
+        isOpen={reportModalJobId === job.id}
+        job={{
+          id: job.id,
+          title: job.title,
+          companyName: company?.name,
+        }}
+        onClose={() => setReportModalJobId(null)}
+        onSuccess={() => {
+          setReportedForJobId(job.id);
+          setApplyFeedback({
+            jobId: job.id,
+            type: 'success',
+            text: 'Cảm ơn bạn đã báo cáo. Đội ngũ quản trị sẽ xem xét tin tuyển dụng này.',
+            showApplicationsLink: false,
+          });
+        }}
+        onAlreadyReported={() => {
+          setReportedForJobId(job.id);
         }}
       />
 

@@ -19,6 +19,7 @@ import { CompaniesModule } from './companies/companies.module';
 import { AuthModule } from './auth/auth.module';
 import { JobsModule } from './jobs/jobs.module';
 import { AdminModule } from './admin/admin.module';
+import { JobReportsModule } from './job-reports/job-reports.module';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { NotificationsModule } from './notifications/notifications.module';
 import { StorageModule } from './common/storage';
@@ -41,6 +42,7 @@ import { AuditModule } from './audit/audit.module';
     AuthModule,
     JobsModule,
     AdminModule,
+    JobReportsModule,
     NotificationsModule,
     StorageModule,
     CandidatesModule,
