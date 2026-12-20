@@ -1,12 +1,27 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { JobStatus, Prisma, Role } from '@prisma/client';
+import {
+  ApprovalSource,
+  JobStatus,
+  NotificationType,
+  Prisma,
+  ReportStatus,
+  Role,
+} from '@prisma/client';
+import { AuditAction } from '../audit/audit.constants';
+import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
+import { TrustService } from '../companies/trust.service';
+import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminService } from './admin.service';
 
 jest.mock('../auth/auth.service', () => ({
   AuthService: class AuthService {},
+}));
+
+jest.mock('../companies/trust.service', () => ({
+  TrustService: class TrustService {},
 }));
 
 describe('AdminService', () => {
@@ -25,11 +40,35 @@ describe('AdminService', () => {
       findFirst: jest.fn(),
       update: jest.fn(),
     },
+    company: {
+      findMany: jest.fn(),
+      count: jest.fn(),
+      findUnique: jest.fn(),
+      update: jest.fn(),
+    },
+    jobReport: {
+      updateMany: jest.fn(),
+    },
+    application: { count: jest.fn() },
     $transaction: jest.fn(),
   };
 
   const authService = {
     revokeAllUserTokens: jest.fn(),
+  };
+
+  const trustService = {
+    evaluate: jest.fn(),
+    countCleanJobs: jest.fn(),
+    countCleanJobsByCompanyIds: jest.fn(),
+  };
+
+  const notifications = {
+    notify: jest.fn(),
+  };
+
+  const audit = {
+    log: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -40,10 +79,26 @@ describe('AdminService', () => {
         AdminService,
         { provide: PrismaService, useValue: prisma },
         { provide: AuthService, useValue: authService },
+        { provide: TrustService, useValue: trustService },
+        { provide: NotificationService, useValue: notifications },
+        { provide: AuditService, useValue: audit },
       ],
     }).compile();
 
     service = module.get(AdminService);
+  });
+
+  it('returns system-wide counts and excludes soft-deleted jobs', async () => {
+    prisma.$transaction.mockResolvedValue([5, 2, 6]);
+
+    await expect(service.getDashboard()).resolves.toEqual({
+      userCount: 5,
+      jobCount: 2,
+      applicationCount: 6,
+    });
+    expect(prisma.user.count).toHaveBeenCalledWith();
+    expect(prisma.job.count).toHaveBeenCalledWith({ where: { deletedAt: null } });
+    expect(prisma.application.count).toHaveBeenCalledWith();
   });
 
   describe('findAllUsers (UC21, FR-31)', () => {
@@ -236,15 +291,25 @@ describe('AdminService', () => {
     });
 
     it('trả về chi tiết tin tuyển dụng khi tìm thấy', async () => {
-      const mockJob = { id: 'job-1', title: 'Backend Dev', status: JobStatus.PENDING };
+      const mockJob = {
+        id: 'job-1',
+        title: 'Backend Dev',
+        status: JobStatus.PENDING,
+        _count: { reports: 2 },
+      };
       prisma.job.findFirst.mockResolvedValue(mockJob);
 
       const result = await service.findJobById('job-1');
-      expect(result).toEqual(mockJob);
+      expect(result).toEqual({
+        id: 'job-1',
+        title: 'Backend Dev',
+        status: JobStatus.PENDING,
+        openReportsCount: 2,
+      });
     });
   });
 
-  describe('approveJob (UC23, FR-33)', () => {
+  describe('approveJob (UC23, FR-33, BR-11)', () => {
     it('báo lỗi 404 khi tin không tồn tại', async () => {
       prisma.job.findFirst.mockResolvedValue(null);
 
@@ -261,28 +326,47 @@ describe('AdminService', () => {
       expect(prisma.job.update).not.toHaveBeenCalled();
     });
 
-    it('duyệt thành công tin PENDING: chuyển status = APPROVED, gán approvedAt và xóa rejectReason', async () => {
+    it('duyệt thành công tin PENDING: đặt approvalSource = ADMIN và gọi TrustService.evaluate trong cùng transaction', async () => {
       prisma.job.findFirst.mockResolvedValue({
         id: 'job-1',
+        companyId: 'comp-1',
         status: JobStatus.PENDING,
         rejectReason: 'Lý do cũ',
       });
+      prisma.$transaction.mockImplementation(
+        async (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
+      );
       prisma.job.update.mockResolvedValue({
         id: 'job-1',
+        companyId: 'comp-1',
         status: JobStatus.APPROVED,
+        approvalSource: ApprovalSource.ADMIN,
         approvedAt: new Date(),
         rejectReason: null,
       });
+      trustService.evaluate.mockResolvedValue({ granted: true, cleanJobCount: 3 });
 
       const result = await service.approveJob('job-1');
 
       expect(result.status).toBe(JobStatus.APPROVED);
       const updateCall = prisma.job.update.mock.calls[0] as [
-        { data: { status: JobStatus; approvedAt: Date; rejectReason: null } },
+        {
+          data: {
+            status: JobStatus;
+            approvedAt: Date;
+            approvalSource: ApprovalSource;
+            rejectReason: null;
+          };
+        },
       ];
       expect(updateCall[0].data.status).toBe(JobStatus.APPROVED);
       expect(updateCall[0].data.approvedAt).toBeInstanceOf(Date);
+      expect(updateCall[0].data.approvalSource).toBe(ApprovalSource.ADMIN);
       expect(updateCall[0].data.rejectReason).toBeNull();
+      expect(trustService.evaluate).toHaveBeenCalledWith('comp-1', prisma);
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: AuditAction.COMPANY_TRUST_GRANTED }),
+      );
     });
   });
 
@@ -309,29 +393,176 @@ describe('AdminService', () => {
       expect(prisma.job.update).not.toHaveBeenCalled();
     });
 
-    it('từ chối thành công tin PENDING: chuyển status = REJECTED, lưu rejectReason và xóa approvedAt', async () => {
+    it('từ chối thành công tin PENDING: chuyển REJECTED, tăng violationCount + 1 và tắt isTrusted', async () => {
       prisma.job.findFirst.mockResolvedValue({
         id: 'job-1',
+        companyId: 'comp-1',
         status: JobStatus.PENDING,
+        company: { id: 'comp-1', name: 'Acme', ownerId: 'rec-1', isTrusted: true },
       });
+      prisma.$transaction.mockImplementation(
+        async (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
+      );
       prisma.job.update.mockResolvedValue({
         id: 'job-1',
         status: JobStatus.REJECTED,
         rejectReason: rejectDto.reason,
         approvedAt: null,
       });
+      prisma.company.update.mockResolvedValue({ id: 'comp-1', isTrusted: false });
 
       const result = await service.rejectJob('job-1', rejectDto);
 
       expect(result.status).toBe(JobStatus.REJECTED);
       expect(result.rejectReason).toBe(rejectDto.reason);
+      expect(prisma.company.update).toHaveBeenCalledWith({
+        where: { id: 'comp-1' },
+        data: { violationCount: { increment: 1 }, isTrusted: false },
+      });
+      expect(notifications.notify).toHaveBeenCalledWith(
+        'rec-1',
+        NotificationType.COMPANY_TRUST_REVOKED,
+        expect.objectContaining({ companyId: 'comp-1' }),
+        prisma,
+      );
+    });
+  });
 
-      const updateCall = prisma.job.update.mock.calls[0] as [
-        { data: { status: JobStatus; rejectReason: string; approvedAt: null } },
-      ];
-      expect(updateCall[0].data.status).toBe(JobStatus.REJECTED);
-      expect(updateCall[0].data.rejectReason).toBe(rejectDto.reason);
-      expect(updateCall[0].data.approvedAt).toBeNull();
+  describe('takedownJob (UC29)', () => {
+    const takedownDto = { reason: 'Tin tuyển dụng có dấu hiệu lừa đảo' };
+
+    it('báo lỗi 400 khi gỡ tin đang ở trạng thái DRAFT hoặc CLOSED', async () => {
+      prisma.job.findFirst.mockResolvedValue({ id: 'job-1', status: JobStatus.CLOSED });
+
+      await expect(service.takedownJob('job-1', takedownDto, 'admin-1')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('gỡ tin APPROVED: chuyển REJECTED, đóng báo cáo OPEN -> RESOLVED, tăng violationCount và thu hồi tin cậy', async () => {
+      prisma.job.findFirst.mockResolvedValue({
+        id: 'job-1',
+        title: 'Fake Job',
+        companyId: 'comp-1',
+        status: JobStatus.APPROVED,
+        company: { id: 'comp-1', name: 'Acme', ownerId: 'rec-1', isTrusted: true },
+      });
+      prisma.$transaction.mockImplementation(
+        async (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
+      );
+      prisma.job.update.mockResolvedValue({
+        id: 'job-1',
+        status: JobStatus.REJECTED,
+        rejectReason: takedownDto.reason,
+      });
+
+      const result = await service.takedownJob('job-1', takedownDto, 'admin-1');
+
+      expect(result.status).toBe(JobStatus.REJECTED);
+      expect(prisma.jobReport.updateMany).toHaveBeenCalledWith({
+        where: { jobId: 'job-1', status: ReportStatus.OPEN },
+        data: {
+          status: ReportStatus.RESOLVED,
+          resolvedById: 'admin-1',
+          resolvedAt: expect.any(Date) as Date,
+        },
+      });
+      expect(prisma.company.update).toHaveBeenCalledWith({
+        where: { id: 'comp-1' },
+        data: { violationCount: { increment: 1 }, isTrusted: false },
+      });
+      expect(notifications.notify).toHaveBeenCalledWith(
+        'rec-1',
+        NotificationType.JOB_TAKEN_DOWN,
+        { jobId: 'job-1', jobTitle: 'Fake Job', reason: takedownDto.reason },
+        prisma,
+      );
+    });
+  });
+
+  describe('findAllCompanies / trustCompany / untrustCompany (UC29)', () => {
+    it('trả về danh sách công ty kèm cleanJobCount', async () => {
+      prisma.$transaction.mockResolvedValue([[{ id: 'comp-1', name: 'Acme', isTrusted: true }], 1]);
+      prisma.company.findMany.mockReturnValue('findMany');
+      prisma.company.count.mockReturnValue('count');
+      trustService.countCleanJobsByCompanyIds.mockResolvedValue(new Map([['comp-1', 4]]));
+
+      const result = await service.findAllCompanies({ page: 1, pageSize: 10, isTrusted: true });
+
+      expect(result.items[0]).toEqual({
+        id: 'comp-1',
+        name: 'Acme',
+        isTrusted: true,
+        cleanJobCount: 4,
+      });
+    });
+
+    it('trustCompany: bật isTrusted = true, gỡ trustLocked = false và gửi thông báo', async () => {
+      prisma.company.findUnique.mockResolvedValue({
+        id: 'comp-1',
+        name: 'Acme',
+        ownerId: 'rec-1',
+        isTrusted: false,
+        trustLocked: true,
+        violationCount: 1,
+      });
+      prisma.company.update.mockResolvedValue({
+        id: 'comp-1',
+        name: 'Acme',
+        isTrusted: true,
+        trustLocked: false,
+      });
+      trustService.countCleanJobs.mockResolvedValue(3);
+
+      const result = await service.trustCompany('comp-1');
+
+      expect(result.isTrusted).toBe(true);
+      expect(result.trustLocked).toBe(false);
+      expect(result.cleanJobCount).toBe(3);
+      expect(prisma.company.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'comp-1' },
+          data: { isTrusted: true, trustedAt: expect.any(Date) as Date, trustLocked: false },
+        }),
+      );
+      expect(notifications.notify).toHaveBeenCalledWith(
+        'rec-1',
+        NotificationType.COMPANY_TRUST_GRANTED,
+        { companyId: 'comp-1', companyName: 'Acme' },
+      );
+    });
+
+    it('untrustCompany: tắt isTrusted = false, đặt trustLocked = true và gửi thông báo', async () => {
+      prisma.company.findUnique.mockResolvedValue({
+        id: 'comp-1',
+        name: 'Acme',
+        ownerId: 'rec-1',
+        isTrusted: true,
+        trustLocked: false,
+      });
+      prisma.company.update.mockResolvedValue({
+        id: 'comp-1',
+        name: 'Acme',
+        isTrusted: false,
+        trustLocked: true,
+      });
+      trustService.countCleanJobs.mockResolvedValue(3);
+
+      const result = await service.untrustCompany('comp-1');
+
+      expect(result.isTrusted).toBe(false);
+      expect(result.trustLocked).toBe(true);
+      expect(prisma.company.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'comp-1' },
+          data: { isTrusted: false, trustLocked: true },
+        }),
+      );
+      expect(notifications.notify).toHaveBeenCalledWith(
+        'rec-1',
+        NotificationType.COMPANY_TRUST_REVOKED,
+        { companyId: 'comp-1', companyName: 'Acme' },
+      );
     });
   });
 });
