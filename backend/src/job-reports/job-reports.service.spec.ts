@@ -176,11 +176,11 @@ describe('JobReportsService', () => {
           action: AuditAction.COMPANY_TRUST_REVOKED,
           actorId: null,
           entityId: 'company-1',
-          metadata: expect.objectContaining({
+          metadata: {
             trigger: 'REPORT_AUTO_HIDE',
             jobId: 'job-1',
             openReportCount: 3,
-          }),
+          },
         }),
       );
     });
@@ -398,11 +398,11 @@ describe('JobReportsService', () => {
           action: AuditAction.COMPANY_TRUST_GRANTED,
           actorId: 'admin-1',
           entityId: 'company-1',
-          metadata: expect.objectContaining({
+          metadata: {
             trigger: 'REPORT_DISMISSED',
             jobId: 'job-1',
             cleanJobCount: 3,
-          }),
+          },
         }),
       );
     });

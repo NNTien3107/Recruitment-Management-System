@@ -23,6 +23,52 @@ jest.mock('@nestjs/config', () => ({
   ConfigService: class ConfigService {},
 }));
 
+interface CompanyRecord {
+  id: string;
+  ownerId: string;
+  name: string;
+  isTrusted: boolean;
+  trustedAt: Date | null;
+  trustLocked: boolean;
+  violationCount: number;
+}
+
+interface JobRecord {
+  id: string;
+  companyId: string;
+  title: string;
+  description: string;
+  requirements: string | null;
+  benefits: string | null;
+  location: string;
+  skills: string[];
+  salaryMin: number | null;
+  salaryMax: number | null;
+  jobType: JobType;
+  level: JobLevel;
+  status: JobStatus;
+  approvalSource: ApprovalSource | null;
+  approvedAt: Date | null;
+  hiddenByReportsAt: Date | null;
+  rejectReason: string | null;
+  deadline: Date | null;
+  deletedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface ReportRecord {
+  id: string;
+  jobId: string;
+  reporterId: string;
+  reason: ReportReason;
+  description: string | null;
+  status: ReportStatus;
+  resolvedById: string | null;
+  resolvedAt: Date | null;
+  createdAt: Date;
+}
+
 /**
  * Kiểm thử luồng tích hợp BR-11 -> BR-09 -> BR-10 -> DISMISS
  * giữa AdminService, TrustService, JobsService và JobReportsService.
@@ -34,53 +80,11 @@ describe('Trust & Report Flow (BR-09, BR-10, BR-11)', () => {
 
   const auditLogs: Array<{ action: string; entityId?: string }> = [];
 
-  let companyState = {
-    id: 'company-1',
-    ownerId: 'recruiter-1',
-    name: 'Trusted Co',
-    isTrusted: false,
-    trustedAt: null as Date | null,
-    trustLocked: false,
-    violationCount: 0,
-  };
+  let companyState: CompanyRecord;
+  let jobsState: JobRecord[] = [];
+  let reportsState: ReportRecord[] = [];
 
-  let jobsState: Array<{
-    id: string;
-    companyId: string;
-    title: string;
-    description: string;
-    requirements: string | null;
-    benefits: string | null;
-    location: string;
-    skills: string[];
-    salaryMin: number | null;
-    salaryMax: number | null;
-    jobType: JobType;
-    level: JobLevel;
-    status: JobStatus;
-    approvalSource: ApprovalSource | null;
-    approvedAt: Date | null;
-    hiddenByReportsAt: Date | null;
-    rejectReason: string | null;
-    deadline: Date | null;
-    deletedAt: Date | null;
-    createdAt: Date;
-    updatedAt: Date;
-  }> = [];
-
-  let reportsState: Array<{
-    id: string;
-    jobId: string;
-    reporterId: string;
-    reason: ReportReason;
-    description: string | null;
-    status: ReportStatus;
-    resolvedById: string | null;
-    resolvedAt: Date | null;
-    createdAt: Date;
-  }> = [];
-
-  const attachCompany = <T extends { companyId: string }>(job: T) => ({
+  const attachCompany = (job: JobRecord) => ({
     ...job,
     company: {
       id: companyState.id,
@@ -90,126 +94,206 @@ describe('Trust & Report Flow (BR-09, BR-10, BR-11)', () => {
     },
   });
 
-  const prismaMock = {
+  const makeSeedJob = (
+    id: string,
+    status: JobStatus,
+    approvalSource: ApprovalSource | null,
+  ): JobRecord => ({
+    id,
+    companyId: 'company-1',
+    title: `Seed Job ${id}`,
+    description: 'Valid job description',
+    requirements: null,
+    benefits: null,
+    location: 'Ho Chi Minh',
+    skills: ['TypeScript'],
+    salaryMin: 15_000_000,
+    salaryMax: 25_000_000,
+    jobType: JobType.FULL_TIME,
+    level: JobLevel.MIDDLE,
+    status,
+    approvalSource,
+    approvedAt: status === JobStatus.APPROVED ? new Date() : null,
+    hiddenByReportsAt: null,
+    rejectReason: null,
+    deadline: new Date(Date.now() + 7 * 86_400_000),
+    deletedAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+
+  const prismaClient = {
     company: {
-      findUnique: jest.fn(({ where }) =>
+      findUnique: jest.fn(({ where }: { where: { id?: string; ownerId?: string } }) =>
         where.id === companyState.id || where.ownerId === companyState.ownerId
           ? { ...companyState }
           : null,
       ),
-      update: jest.fn(({ data }) => {
+      update: jest.fn(({ data }: { data: Partial<CompanyRecord> }) => {
         companyState = { ...companyState, ...data };
         return { ...companyState };
       }),
     },
     job: {
-      findUnique: jest.fn(({ where }) => {
+      findUnique: jest.fn(({ where }: { where: { id: string } }) => {
         const found = jobsState.find((j) => j.id === where.id);
         return found ? attachCompany(found) : null;
       }),
-      findFirst: jest.fn(({ where }) => {
+      findFirst: jest.fn(({ where }: { where: { id: string; deletedAt?: Date | null } }) => {
         const found = jobsState.find(
           (j) =>
             j.id === where.id && (where.deletedAt === undefined || j.deletedAt === where.deletedAt),
         );
         return found ? attachCompany(found) : null;
       }),
-      create: jest.fn(({ data }) => {
-        const created = {
-          id: `job-${jobsState.length + 1}`,
-          companyId: data.companyId,
-          title: data.title,
-          description: data.description,
-          requirements: data.requirements ?? null,
-          benefits: data.benefits ?? null,
-          location: data.location,
-          skills: data.skills ?? [],
-          salaryMin: data.salaryMin ?? null,
-          salaryMax: data.salaryMax ?? null,
-          jobType: data.jobType,
-          level: data.level,
-          status: data.status,
-          approvalSource: data.approvalSource ?? null,
-          approvedAt: data.approvedAt ?? null,
-          hiddenByReportsAt: null,
-          rejectReason: null,
-          deadline: data.deadline ?? null,
-          deletedAt: null,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
-        jobsState.push(created);
-        return attachCompany(created);
-      }),
-      update: jest.fn(({ where, data }) => {
+      create: jest.fn(
+        ({
+          data,
+        }: {
+          data: Omit<
+            JobRecord,
+            'id' | 'hiddenByReportsAt' | 'rejectReason' | 'deletedAt' | 'createdAt' | 'updatedAt'
+          >;
+        }) => {
+          const created: JobRecord = {
+            id: `job-${jobsState.length + 1}`,
+            companyId: data.companyId,
+            title: data.title,
+            description: data.description,
+            requirements: data.requirements ?? null,
+            benefits: data.benefits ?? null,
+            location: data.location,
+            skills: data.skills ?? [],
+            salaryMin: data.salaryMin ?? null,
+            salaryMax: data.salaryMax ?? null,
+            jobType: data.jobType,
+            level: data.level,
+            status: data.status,
+            approvalSource: data.approvalSource ?? null,
+            approvedAt: data.approvedAt ?? null,
+            hiddenByReportsAt: null,
+            rejectReason: null,
+            deadline: data.deadline ?? null,
+            deletedAt: null,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          };
+          jobsState.push(created);
+          return attachCompany(created);
+        },
+      ),
+      update: jest.fn(({ where, data }: { where: { id: string }; data: Partial<JobRecord> }) => {
         const idx = jobsState.findIndex((j) => j.id === where.id);
         if (idx === -1) throw new Error('Job not found');
         jobsState[idx] = { ...jobsState[idx], ...data, updatedAt: new Date() };
         return attachCompany(jobsState[idx]);
       }),
-      updateMany: jest.fn(({ where, data }) => {
-        let count = 0;
-        jobsState = jobsState.map((j) => {
-          const matchId = !where.id || j.id === where.id;
-          const matchStatus = !where.status || j.status === where.status;
-          const matchDeleted = where.deletedAt === undefined || j.deletedAt === where.deletedAt;
-          if (matchId && matchStatus && matchDeleted) {
-            count++;
-            return { ...j, ...data, updatedAt: new Date() };
-          }
-          return j;
-        });
-        return { count };
-      }),
-      count: jest.fn(({ where }) => {
-        return jobsState.filter((j) => {
-          if (where.companyId && j.companyId !== where.companyId) return false;
-          if (where.deletedAt === null && j.deletedAt !== null) return false;
-          if (where.approvalSource && j.approvalSource !== where.approvalSource) return false;
-          if (where.status?.in && !where.status.in.includes(j.status)) return false;
-          return true;
-        }).length;
-      }),
+      updateMany: jest.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: { id?: string; status?: JobStatus; deletedAt?: Date | null };
+          data: Partial<JobRecord>;
+        }) => {
+          let count = 0;
+          jobsState = jobsState.map((j) => {
+            const matchId = !where.id || j.id === where.id;
+            const matchStatus = !where.status || j.status === where.status;
+            const matchDeleted = where.deletedAt === undefined || j.deletedAt === where.deletedAt;
+            if (matchId && matchStatus && matchDeleted) {
+              count++;
+              return { ...j, ...data, updatedAt: new Date() };
+            }
+            return j;
+          });
+          return { count };
+        },
+      ),
+      count: jest.fn(
+        ({
+          where,
+        }: {
+          where: {
+            companyId?: string;
+            deletedAt?: Date | null;
+            approvalSource?: ApprovalSource;
+            status?: { in?: JobStatus[] };
+          };
+        }) => {
+          return jobsState.filter((j) => {
+            if (where.companyId && j.companyId !== where.companyId) return false;
+            if (where.deletedAt === null && j.deletedAt !== null) return false;
+            if (where.approvalSource && j.approvalSource !== where.approvalSource) return false;
+            if (where.status?.in && !where.status.in.includes(j.status)) return false;
+            return true;
+          }).length;
+        },
+      ),
     },
     jobReport: {
-      create: jest.fn(({ data }) => {
-        const report = {
-          id: `report-${reportsState.length + 1}`,
-          jobId: data.jobId,
-          reporterId: data.reporterId,
-          reason: data.reason,
-          description: data.description ?? null,
-          status: data.status ?? ReportStatus.OPEN,
-          resolvedById: null,
-          resolvedAt: null,
-          createdAt: new Date(),
-        };
-        reportsState.push(report);
-        return report;
-      }),
-      count: jest.fn(({ where }) => {
+      create: jest.fn(
+        ({
+          data,
+        }: {
+          data: {
+            jobId: string;
+            reporterId: string;
+            reason: ReportReason;
+            description?: string | null;
+            status?: ReportStatus;
+          };
+        }) => {
+          const report: ReportRecord = {
+            id: `report-${reportsState.length + 1}`,
+            jobId: data.jobId,
+            reporterId: data.reporterId,
+            reason: data.reason,
+            description: data.description ?? null,
+            status: data.status ?? ReportStatus.OPEN,
+            resolvedById: null,
+            resolvedAt: null,
+            createdAt: new Date(),
+          };
+          reportsState.push(report);
+          return report;
+        },
+      ),
+      count: jest.fn(({ where }: { where: { jobId?: string; status?: ReportStatus } }) => {
         return reportsState.filter(
           (r) =>
             (!where.jobId || r.jobId === where.jobId) &&
             (!where.status || r.status === where.status),
         ).length;
       }),
-      updateMany: jest.fn(({ where, data }) => {
-        let count = 0;
-        reportsState = reportsState.map((r) => {
-          if (
-            (!where.jobId || r.jobId === where.jobId) &&
-            (!where.status || r.status === where.status)
-          ) {
-            count++;
-            return { ...r, ...data };
-          }
-          return r;
-        });
-        return { count };
-      }),
+      updateMany: jest.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: { jobId?: string; status?: ReportStatus };
+          data: Partial<ReportRecord>;
+        }) => {
+          let count = 0;
+          reportsState = reportsState.map((r) => {
+            if (
+              (!where.jobId || r.jobId === where.jobId) &&
+              (!where.status || r.status === where.status)
+            ) {
+              count++;
+              return { ...r, ...data };
+            }
+            return r;
+          });
+          return { count };
+        },
+      ),
     },
-    $transaction: jest.fn((fn: (tx: unknown) => Promise<unknown>) => fn(prismaMock)),
+  };
+
+  const prismaMock = {
+    ...prismaClient,
+    $transaction: jest.fn((fn: (tx: typeof prismaClient) => Promise<unknown>) => fn(prismaClient)),
   };
 
   beforeEach(async () => {
@@ -224,30 +308,6 @@ describe('Trust & Report Flow (BR-09, BR-10, BR-11)', () => {
       trustLocked: false,
       violationCount: 0,
     };
-
-    const makeSeedJob = (id: string, status: JobStatus, approvalSource: ApprovalSource | null) => ({
-      id,
-      companyId: 'company-1',
-      title: `Seed Job ${id}`,
-      description: 'Valid job description',
-      requirements: null,
-      benefits: null,
-      location: 'Ho Chi Minh',
-      skills: ['TypeScript'],
-      salaryMin: 15_000_000,
-      salaryMax: 25_000_000,
-      jobType: JobType.FULL_TIME,
-      level: JobLevel.MID,
-      status,
-      approvalSource,
-      approvedAt: status === JobStatus.APPROVED ? new Date() : null,
-      hiddenByReportsAt: null,
-      rejectReason: null,
-      deadline: new Date(Date.now() + 7 * 86_400_000),
-      deletedAt: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
 
     jobsState = [
       makeSeedJob('job-1', JobStatus.APPROVED, ApprovalSource.ADMIN),
@@ -266,7 +326,7 @@ describe('Trust & Report Flow (BR-09, BR-10, BR-11)', () => {
         { provide: AuthService, useValue: { revokeAllUserRefreshTokens: jest.fn() } },
         {
           provide: ConfigService,
-          useValue: { get: jest.fn().mockReturnValue(3) },
+          useValue: { get: jest.fn(() => 3) },
         },
         {
           provide: NotificationService,
