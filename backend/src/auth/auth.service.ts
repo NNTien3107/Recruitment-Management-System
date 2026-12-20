@@ -2,6 +2,8 @@ import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/c
 import { JwtService } from '@nestjs/jwt';
 import { Role } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { AuditAction, AuditEntity } from '../audit/audit.constants';
+import { AuditService } from '../audit/audit.service';
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -16,16 +18,25 @@ export class AuthService {
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
     private readonly refreshTokens: RefreshTokensService,
+    private readonly audit: AuditService,
   ) {}
 
   // UC01
-  register(dto: RegisterDto) {
-    return this.usersService.create({
+  async register(dto: RegisterDto) {
+    const user = await this.usersService.create({
       email: dto.email,
       password: dto.password,
       fullName: dto.fullName,
       role: dto.role ?? Role.CANDIDATE,
     });
+    await this.audit.log({
+      action: AuditAction.USER_REGISTERED,
+      actorId: user.id,
+      entityType: AuditEntity.USER,
+      entityId: user.id,
+      metadata: { role: user.role },
+    });
+    return user;
   }
 
   // UC02
@@ -36,13 +47,33 @@ export class AuthService {
     const passwordOk = await argon2.verify(hash, dto.password);
 
     if (!user || !passwordOk) {
+      await this.audit.log({
+        action: AuditAction.LOGIN_FAILED,
+        actorId: user?.id ?? null,
+        entityType: AuditEntity.USER,
+        entityId: user?.id,
+        metadata: { email: dto.email },
+      });
       throw new UnauthorizedException('Email hoặc mật khẩu không đúng');
     }
     if (user.isLocked) {
+      await this.audit.log({
+        action: AuditAction.LOGIN_BLOCKED,
+        actorId: user.id,
+        entityType: AuditEntity.USER,
+        entityId: user.id,
+      });
       throw new ForbiddenException('Tài khoản đã bị khóa');
     }
 
     const tokens = await this.issueTokens(user);
+    await this.audit.log({
+      action: AuditAction.LOGIN_SUCCESS,
+      actorId: user.id,
+      entityType: AuditEntity.USER,
+      entityId: user.id,
+    });
+
     return {
       ...tokens, // accessToken + refreshToken (controller đưa refreshToken vào cookie)
       user: {
@@ -68,6 +99,7 @@ export class AuthService {
     // Token đã thu hồi mà vẫn bị dùng: nghi bị đánh cắp, thu hồi cả phiên
     if (stored.revokedAt) {
       await this.refreshTokens.revokeFamily(stored.familyId);
+      await this.logTokenReuse(stored.userId, stored.familyId, 'revoked_token_reused');
       throw new UnauthorizedException('Phiên đăng nhập không hợp lệ');
     }
     if (stored.expiresAt.getTime() <= Date.now()) {
@@ -82,6 +114,7 @@ export class AuthService {
     const claimed = await this.refreshTokens.revokeIfActive(stored.id);
     if (!claimed) {
       await this.refreshTokens.revokeFamily(stored.familyId);
+      await this.logTokenReuse(stored.userId, stored.familyId, 'concurrent_use');
       throw new UnauthorizedException('Phiên đăng nhập không hợp lệ');
     }
 
@@ -90,8 +123,17 @@ export class AuthService {
 
   // UC03
   async logout(rawToken: string | undefined) {
-    if (rawToken) {
-      await this.refreshTokens.revokeByRaw(rawToken);
+    if (!rawToken) return null;
+
+    const stored = await this.refreshTokens.findByRaw(rawToken);
+    await this.refreshTokens.revokeByRaw(rawToken);
+    if (stored) {
+      await this.audit.log({
+        action: AuditAction.LOGOUT,
+        actorId: stored.userId,
+        entityType: AuditEntity.USER,
+        entityId: stored.userId,
+      });
     }
     return null;
   }
@@ -102,6 +144,16 @@ export class AuthService {
    */
   revokeAllUserTokens(userId: string) {
     return this.refreshTokens.revokeAllForUser(userId);
+  }
+
+  private logTokenReuse(userId: string, familyId: string, reason: string) {
+    return this.audit.log({
+      action: AuditAction.TOKEN_REUSE_DETECTED,
+      actorId: userId,
+      entityType: AuditEntity.USER,
+      entityId: userId,
+      metadata: { familyId, reason },
+    });
   }
 
   private async issueTokens(user: { id: string; email: string; role: Role }, familyId?: string) {

@@ -1,12 +1,30 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { JobStatus, Prisma, Role } from '@prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  ApprovalSource,
+  JobStatus,
+  NotificationType,
+  Prisma,
+  ReportStatus,
+  Role,
+} from '@prisma/client';
+import { AuditAction, AuditEntity } from '../audit/audit.constants';
+import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
 import { buildPaginated } from '../common/utils/pagination';
+import { TrustService } from '../companies/trust.service';
+import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { userSelect } from '../users/users.service';
+import { QueryAdminCompaniesDto } from './dto/query-admin-companies.dto';
 import { QueryAdminJobsDto } from './dto/query-admin-jobs.dto';
 import { QueryAdminUsersDto } from './dto/query-admin-users.dto';
 import { RejectJobDto } from './dto/reject-job.dto';
+import { TakedownJobDto } from './dto/takedown-job.dto';
 
 export const adminUserSelect = {
   ...userSelect,
@@ -24,7 +42,20 @@ export class AdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly authService: AuthService,
+    private readonly trustService: TrustService,
+    private readonly notifications: NotificationService,
+    private readonly audit: AuditService,
   ) {}
+
+  async getDashboard() {
+    const [userCount, jobCount, applicationCount] = await this.prisma.$transaction([
+      this.prisma.user.count(),
+      this.prisma.job.count({ where: { deletedAt: null } }),
+      this.prisma.application.count(),
+    ]);
+
+    return { userCount, jobCount, applicationCount };
+  }
 
   /**
    * Danh sách người dùng dành cho Admin quản lý (UC21, FR-31)
@@ -136,7 +167,7 @@ export class AdminService {
       }),
     };
 
-    const [items, total] = await this.prisma.$transaction([
+    const [rawItems, total] = await this.prisma.$transaction([
       this.prisma.job.findMany({
         where,
         orderBy: { createdAt: 'desc' },
@@ -150,12 +181,25 @@ export class AdminService {
               logoUrl: true,
               address: true,
               ownerId: true,
+              isTrusted: true,
+            },
+          },
+          _count: {
+            select: {
+              reports: {
+                where: { status: ReportStatus.OPEN },
+              },
             },
           },
         },
       }),
       this.prisma.job.count({ where }),
     ]);
+
+    const items = rawItems.map(({ _count, ...job }) => ({
+      ...job,
+      openReportsCount: _count?.reports ?? 0,
+    }));
 
     return buildPaginated(items, total, page, pageSize);
   }
@@ -178,6 +222,13 @@ export class AdminService {
             },
           },
         },
+        _count: {
+          select: {
+            reports: {
+              where: { status: ReportStatus.OPEN },
+            },
+          },
+        },
       },
     });
 
@@ -185,12 +236,17 @@ export class AdminService {
       throw new NotFoundException('Không tìm thấy tin tuyển dụng');
     }
 
-    return job;
+    const { _count, ...rest } = job;
+    return {
+      ...rest,
+      openReportsCount: _count?.reports ?? 0,
+    };
   }
 
   /**
-   * Duyệt tin tuyển dụng (UC23, FR-33)
+   * Duyệt tin tuyển dụng (UC23, FR-33, BR-11)
    * Chỉ cho phép duyệt tin đang ở trạng thái PENDING.
+   * Đặt approvalSource = ADMIN và gọi TrustService.evaluate trong cùng transaction.
    */
   async approveJob(id: string) {
     const job = await this.findJobById(id);
@@ -201,28 +257,68 @@ export class AdminService {
       );
     }
 
-    return this.prisma.job.update({
-      where: { id },
-      data: {
-        status: JobStatus.APPROVED,
-        approvedAt: new Date(),
-        rejectReason: null,
-      },
-      include: {
-        company: {
-          select: {
-            id: true,
-            name: true,
-            logoUrl: true,
+    try {
+      const { updatedJob, trustResult } = await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.job.update({
+          where: { id, status: JobStatus.PENDING, deletedAt: null },
+          data: {
+            status: JobStatus.APPROVED,
+            approvedAt: new Date(),
+            approvalSource: ApprovalSource.ADMIN,
+            rejectReason: null,
+            hiddenByReportsAt: null,
           },
+          include: {
+            company: {
+              select: {
+                id: true,
+                name: true,
+                logoUrl: true,
+                isTrusted: true,
+              },
+            },
+          },
+        });
+
+        const evaluation = await this.trustService.evaluate(job.companyId, tx);
+        return { updatedJob: updated, trustResult: evaluation };
+      });
+
+      await this.audit.log({
+        action: AuditAction.JOB_APPROVED,
+        entityType: AuditEntity.JOB,
+        entityId: id,
+        metadata: {
+          companyId: job.companyId,
+          approvalSource: ApprovalSource.ADMIN,
         },
-      },
-    });
+      });
+
+      if (trustResult.granted) {
+        await this.audit.log({
+          action: AuditAction.COMPANY_TRUST_GRANTED,
+          entityType: AuditEntity.COMPANY,
+          entityId: job.companyId,
+          metadata: {
+            automatic: true,
+            cleanJobCount: trustResult.cleanJobCount,
+          },
+        });
+      }
+
+      return updatedJob;
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new ConflictException('Trạng thái tin tuyển dụng đã thay đổi. Vui lòng tải lại.');
+      }
+      throw error;
+    }
   }
 
   /**
    * Từ chối tin tuyển dụng kèm lý do (UC23, FR-33)
    * Chỉ cho phép từ chối tin đang ở trạng thái PENDING.
+   * Tăng violationCount + 1 và thu hồi trạng thái tin cậy của công ty.
    */
   async rejectJob(id: string, dto: RejectJobDto) {
     const job = await this.findJobById(id);
@@ -233,12 +329,112 @@ export class AdminService {
       );
     }
 
-    return this.prisma.job.update({
-      where: { id },
+    const wasTrusted = Boolean(job.company?.isTrusted);
+
+    try {
+      const updatedJob = await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.job.update({
+          where: { id, status: JobStatus.PENDING, deletedAt: null },
+          data: {
+            status: JobStatus.REJECTED,
+            rejectReason: dto.reason,
+            approvedAt: null,
+            hiddenByReportsAt: null,
+          },
+          include: {
+            company: {
+              select: {
+                id: true,
+                name: true,
+                logoUrl: true,
+              },
+            },
+          },
+        });
+
+        await tx.company.update({
+          where: { id: job.companyId },
+          data: {
+            violationCount: { increment: 1 },
+            isTrusted: false,
+          },
+        });
+
+        if (wasTrusted && job.company?.ownerId) {
+          await this.notifications.notify(
+            job.company.ownerId,
+            NotificationType.COMPANY_TRUST_REVOKED,
+            {
+              companyId: job.companyId,
+              companyName: job.company.name,
+              reason: dto.reason,
+            },
+            tx,
+          );
+        }
+
+        return updated;
+      });
+
+      await this.audit.log({
+        action: AuditAction.JOB_REJECTED,
+        entityType: AuditEntity.JOB,
+        entityId: id,
+        metadata: {
+          companyId: job.companyId,
+          reason: dto.reason,
+        },
+      });
+
+      if (wasTrusted) {
+        await this.audit.log({
+          action: AuditAction.COMPANY_TRUST_REVOKED,
+          entityType: AuditEntity.COMPANY,
+          entityId: job.companyId,
+          metadata: {
+            trigger: 'JOB_REJECTED',
+            jobId: id,
+          },
+        });
+      }
+
+      return updatedJob;
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new ConflictException('Trạng thái tin tuyển dụng đã thay đổi. Vui lòng tải lại.');
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Hàm dùng chung cho endpoint PATCH /admin/jobs/:id/takedown và POST /admin/jobs/:id/reports/resolve (TAKEDOWN).
+   * Thực thi bên trong transaction của caller để tránh lặp logic.
+   */
+  async executeTakedownInTransaction(
+    tx: Prisma.TransactionClient,
+    job: {
+      id: string;
+      title: string;
+      companyId: string;
+      company?: {
+        name: string;
+        ownerId: string;
+        isTrusted: boolean;
+      };
+    },
+    reason: string,
+    adminId: string,
+  ) {
+    const now = new Date();
+
+    const updatedJob = await tx.job.update({
+      where: { id: job.id, deletedAt: null },
       data: {
         status: JobStatus.REJECTED,
-        rejectReason: dto.reason,
+        rejectReason: reason,
         approvedAt: null,
+        hiddenByReportsAt: null,
       },
       include: {
         company: {
@@ -250,5 +446,276 @@ export class AdminService {
         },
       },
     });
+
+    await tx.jobReport.updateMany({
+      where: { jobId: job.id, status: ReportStatus.OPEN },
+      data: {
+        status: ReportStatus.RESOLVED,
+        resolvedById: adminId,
+        resolvedAt: now,
+      },
+    });
+
+    await tx.company.update({
+      where: { id: job.companyId },
+      data: {
+        violationCount: { increment: 1 },
+        isTrusted: false,
+      },
+    });
+
+    if (job.company?.ownerId) {
+      await this.notifications.notify(
+        job.company.ownerId,
+        NotificationType.JOB_TAKEN_DOWN,
+        {
+          jobId: job.id,
+          jobTitle: job.title,
+          reason,
+        },
+        tx,
+      );
+
+      if (job.company.isTrusted) {
+        await this.notifications.notify(
+          job.company.ownerId,
+          NotificationType.COMPANY_TRUST_REVOKED,
+          {
+            companyId: job.companyId,
+            companyName: job.company.name,
+            reason,
+          },
+          tx,
+        );
+      }
+    }
+
+    return updatedJob;
+  }
+
+  /**
+   * Gỡ tin tuyển dụng đã duyệt hoặc đang bị tự ẩn (UC29)
+   * Chuyển tin về REJECTED kèm lý do, đóng toàn bộ báo cáo OPEN -> RESOLVED,
+   * tăng violationCount + 1 và thu hồi isTrusted của công ty.
+   */
+  async takedownJob(id: string, dto: TakedownJobDto, adminId: string) {
+    const job = await this.findJobById(id);
+
+    if (job.status !== JobStatus.APPROVED && job.status !== JobStatus.PENDING) {
+      throw new BadRequestException(
+        `Chỉ có thể gỡ tin đang ở trạng thái APPROVED hoặc PENDING (trạng thái hiện tại: ${job.status})`,
+      );
+    }
+
+    const wasTrusted = Boolean(job.company?.isTrusted);
+
+    const updatedJob = await this.prisma.$transaction((tx) =>
+      this.executeTakedownInTransaction(tx, job, dto.reason, adminId),
+    );
+
+    await this.audit.log({
+      action: AuditAction.JOB_TAKEN_DOWN,
+      actorId: adminId,
+      entityType: AuditEntity.JOB,
+      entityId: id,
+      metadata: {
+        companyId: job.companyId,
+        previousStatus: job.status,
+        reason: dto.reason,
+      },
+    });
+
+    if (wasTrusted) {
+      await this.audit.log({
+        action: AuditAction.COMPANY_TRUST_REVOKED,
+        actorId: adminId,
+        entityType: AuditEntity.COMPANY,
+        entityId: job.companyId,
+        metadata: {
+          trigger: 'JOB_TAKEN_DOWN',
+          jobId: id,
+        },
+      });
+    }
+
+    return updatedJob;
+  }
+
+  /**
+   * Danh sách công ty dành cho Admin quản lý độ tin cậy (UC29)
+   * Hỗ trợ lọc theo isTrusted, tìm kiếm theo tên công ty hoặc chủ sở hữu, trả kèm cleanJobCount.
+   */
+  async findAllCompanies(query: QueryAdminCompaniesDto) {
+    const { page, pageSize, isTrusted, keyword } = query;
+
+    const where: Prisma.CompanyWhereInput = {
+      ...(typeof isTrusted === 'boolean' && { isTrusted }),
+      ...(keyword && {
+        OR: [
+          { name: { contains: keyword, mode: 'insensitive' } },
+          { owner: { email: { contains: keyword, mode: 'insensitive' } } },
+          { owner: { fullName: { contains: keyword, mode: 'insensitive' } } },
+        ],
+      }),
+    };
+
+    const [companies, total] = await this.prisma.$transaction([
+      this.prisma.company.findMany({
+        where,
+        orderBy: [{ isTrusted: 'desc' }, { createdAt: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          owner: {
+            select: {
+              id: true,
+              email: true,
+              fullName: true,
+            },
+          },
+          _count: {
+            select: {
+              jobs: {
+                where: { deletedAt: null },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.company.count({ where }),
+    ]);
+
+    const cleanJobMap = await this.trustService.countCleanJobsByCompanyIds(
+      companies.map((company) => company.id),
+    );
+
+    const items = companies.map((company) => ({
+      ...company,
+      cleanJobCount: cleanJobMap.get(company.id) ?? 0,
+    }));
+
+    return buildPaginated(items, total, page, pageSize);
+  }
+
+  /**
+   * Bật trạng thái Công ty tin cậy bằng tay (UC29)
+   * Đặt isTrusted = true, trustLocked = false, trustedAt = now.
+   */
+  async trustCompany(id: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id },
+      include: {
+        owner: {
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+          },
+        },
+      },
+    });
+
+    if (!company) {
+      throw new NotFoundException('Không tìm thấy công ty');
+    }
+
+    const updated = await this.prisma.company.update({
+      where: { id },
+      data: {
+        isTrusted: true,
+        trustedAt: new Date(),
+        trustLocked: false,
+      },
+      include: {
+        owner: {
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+          },
+        },
+      },
+    });
+
+    if (!company.isTrusted) {
+      await this.notifications.notify(company.ownerId, NotificationType.COMPANY_TRUST_GRANTED, {
+        companyId: company.id,
+        companyName: company.name,
+      });
+    }
+
+    await this.audit.log({
+      action: AuditAction.COMPANY_TRUST_GRANTED,
+      entityType: AuditEntity.COMPANY,
+      entityId: id,
+      metadata: {
+        manual: true,
+        previousTrustLocked: company.trustLocked,
+        violationCount: company.violationCount,
+      },
+    });
+
+    const cleanJobCount = await this.trustService.countCleanJobs(id);
+    return { ...updated, cleanJobCount };
+  }
+
+  /**
+   * Tắt trạng thái Công ty tin cậy bằng tay (UC29)
+   * Đặt isTrusted = false, trustLocked = true (hệ thống không tự bật lại).
+   */
+  async untrustCompany(id: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id },
+      include: {
+        owner: {
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+          },
+        },
+      },
+    });
+
+    if (!company) {
+      throw new NotFoundException('Không tìm thấy công ty');
+    }
+
+    const updated = await this.prisma.company.update({
+      where: { id },
+      data: {
+        isTrusted: false,
+        trustLocked: true,
+      },
+      include: {
+        owner: {
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+          },
+        },
+      },
+    });
+
+    if (company.isTrusted) {
+      await this.notifications.notify(company.ownerId, NotificationType.COMPANY_TRUST_REVOKED, {
+        companyId: company.id,
+        companyName: company.name,
+      });
+    }
+
+    await this.audit.log({
+      action: AuditAction.COMPANY_TRUST_REVOKED,
+      entityType: AuditEntity.COMPANY,
+      entityId: id,
+      metadata: {
+        manual: true,
+        trustLocked: true,
+      },
+    });
+
+    const cleanJobCount = await this.trustService.countCleanJobs(id);
+    return { ...updated, cleanJobCount };
   }
 }
