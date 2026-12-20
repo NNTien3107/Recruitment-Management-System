@@ -55,4 +55,52 @@ describe('renderEmail', () => {
     expect(email.subject).toBe('Ứng viên đã rút đơn ứng tuyển');
     expect(email.text).toContain('Ứng viên Lan Nguyễn đã rút đơn ứng tuyển vị trí Backend');
   });
+
+  describe('job moderation and company trust', () => {
+    const job = { jobId: 'internal-job-id', jobTitle: 'Kỹ sư dữ liệu' };
+    const company = { companyId: 'internal-company-id', companyName: 'Sao Mai' };
+    const reason = 'Mức lương trong tin không khớp với mô tả.';
+
+    it('explains why a job was approved and where the recruiter can check it', () => {
+      const { text } = renderEmail('Bình', { type: 'JOB_AUTO_APPROVED', payload: job });
+      expect(text).toMatch(/^Kính gửi Bình,/);
+      expect(text).toContain(job.jobTitle);
+      expect(text).toContain('trạng thái tin cậy');
+      expect(text).toContain('Quản lý tin đăng');
+      expect(text).toMatch(/Trân trọng,\nHệ thống Quản lý Tuyển dụng$/);
+    });
+
+    it('distinguishes review from takedown and omits reporting details', () => {
+      const payload = { ...job, reporterId: 'reporter-id', description: 'private report' };
+      const { text } = renderEmail('Bình', { type: 'JOB_HIDDEN_BY_REPORTS', payload });
+      expect(text).toContain(job.jobTitle);
+      expect(text).toContain('tạm ẩn');
+      expect(text).toContain('chờ duyệt');
+      expect(text).not.toMatch(/reporter-id|private report|internal-job-id/);
+    });
+
+    it('includes the job title, takedown reason and next step', () => {
+      const { text } = renderEmail('Bình', { type: 'JOB_TAKEN_DOWN', payload: { ...job, reason } });
+      expect(text).toContain(job.jobTitle);
+      expect(text).toContain(reason);
+      expect(text).toContain('chỉnh sửa');
+    });
+
+    it('explains the benefit of trust without assuming how it was granted', () => {
+      const { text } = renderEmail('Bình', { type: 'COMPANY_TRUST_GRANTED', payload: company });
+      expect(text).toContain(company.companyName);
+      expect(text).toContain('tự động duyệt');
+    });
+
+    it.each([undefined, '   ', reason])('handles trust revocation with reason %p', (value) => {
+      const { text } = renderEmail('Bình', {
+        type: 'COMPANY_TRUST_REVOKED',
+        payload: { ...company, reason: value },
+      });
+      expect(text).toContain(company.companyName);
+      expect(text).toContain('quản trị viên phê duyệt');
+      if (value?.trim()) expect(text).toContain(reason);
+      else expect(text).not.toMatch(/Lý do|undefined|null/);
+    });
+  });
 });

@@ -1,3 +1,23 @@
+import { NotificationType, Role } from '@prisma/client';
+
+// Both the inbox and the email worker use the same audience for each event.
+export const recipientRole: Record<NotificationType, Role> = {
+  APPLICATION_STATUS_CHANGED: Role.CANDIDATE,
+  INTERVIEW_SCHEDULED: Role.CANDIDATE,
+  INTERVIEW_RESCHEDULED: Role.CANDIDATE,
+  INTERVIEW_CANCELLED: Role.CANDIDATE,
+  APPLICATION_WITHDRAWN: Role.RECRUITER,
+  JOB_AUTO_APPROVED: Role.RECRUITER,
+  JOB_HIDDEN_BY_REPORTS: Role.RECRUITER,
+  JOB_TAKEN_DOWN: Role.RECRUITER,
+  COMPANY_TRUST_GRANTED: Role.RECRUITER,
+  COMPANY_TRUST_REVOKED: Role.RECRUITER,
+};
+
+export const candidateNotificationTypes = Object.values(NotificationType).filter(
+  (type) => recipientRole[type] === Role.CANDIDATE,
+);
+
 export type NotificationEvents = {
   APPLICATION_STATUS_CHANGED: {
     jobTitle: string;

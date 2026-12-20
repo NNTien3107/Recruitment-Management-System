@@ -67,7 +67,8 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
       subject: 'Tin tuyển dụng đã được tự động duyệt',
       text: [
         greeting,
-        `Tin tuyển dụng “${jobTitle}” của công ty bạn đã được tự động phê duyệt và hiển thị công khai nhờ trạng thái Công ty tin cậy.`,
+        `Hệ thống đã tự động duyệt tin tuyển dụng “${jobTitle}” vì Quý công ty có trạng thái tin cậy.`,
+        'Quý công ty có thể kiểm tra nội dung và thời hạn đăng tin trong mục Quản lý tin đăng.',
         signature,
       ].join('\n\n'),
     };
@@ -75,10 +76,11 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
   if (event.type === 'JOB_HIDDEN_BY_REPORTS') {
     const { jobTitle } = event.payload;
     return {
-      subject: 'Tin tuyển dụng tạm ẩn do nhận nhiều báo cáo',
+      subject: 'Tin tuyển dụng tạm ẩn để xem xét báo cáo',
       text: [
         greeting,
-        `Tin tuyển dụng “${jobTitle}” đã tạm thời chuyển sang trạng thái chờ duyệt do nhận nhiều báo cáo từ ứng viên. Quản trị viên sẽ xem xét và phản hồi trong thời gian sớm nhất.`,
+        `Sau khi nhận được báo cáo từ ứng viên, hệ thống đã tạm ẩn tin tuyển dụng “${jobTitle}” và chuyển tin về trạng thái chờ duyệt.`,
+        'Quản trị viên sẽ xem xét các báo cáo trước khi quyết định khôi phục hoặc gỡ tin.',
         signature,
       ].join('\n\n'),
     };
@@ -86,10 +88,11 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
   if (event.type === 'JOB_TAKEN_DOWN') {
     const { jobTitle, reason } = event.payload;
     return {
-      subject: 'Tin tuyển dụng đã bị gỡ bỏ',
+      subject: 'Thông báo gỡ tin tuyển dụng',
       text: [
         greeting,
-        `Tin tuyển dụng “${jobTitle}” đã bị quản trị viên gỡ bỏ khỏi hệ thống.\nLý do: ${reason}`,
+        `Quản trị viên đã gỡ tin tuyển dụng “${jobTitle}”.\nLý do gỡ tin\n${reason.trim()}`,
+        'Quý công ty vui lòng rà soát và chỉnh sửa nội dung trước khi gửi lại tin để xét duyệt.',
         signature,
       ].join('\n\n'),
     };
@@ -97,22 +100,24 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
   if (event.type === 'COMPANY_TRUST_GRANTED') {
     const { companyName } = event.payload;
     return {
-      subject: 'Công ty đã đạt trạng thái Công ty tin cậy',
+      subject: 'Thông báo cấp trạng thái công ty tin cậy',
       text: [
         greeting,
-        `Chúc mừng! Công ty ${companyName} đã đạt trạng thái Công ty tin cậy. Các tin tuyển dụng tiếp theo của công ty sẽ được tự động phê duyệt khi gửi đăng.`,
+        `Doanh nghiệp “${companyName}” đã được cấp trạng thái công ty tin cậy.`,
+        'Trong thời gian duy trì trạng thái này, hệ thống sẽ tự động duyệt các tin tuyển dụng mới khi Quý công ty gửi đăng.',
         signature,
       ].join('\n\n'),
     };
   }
   if (event.type === 'COMPANY_TRUST_REVOKED') {
     const { companyName, reason } = event.payload;
-    const reasonLine = reason ? `\nLý do: ${reason}` : '';
+    const reasonLine = reason?.trim() ? `\nLý do thu hồi\n${reason.trim()}` : '';
     return {
-      subject: 'Trạng thái Công ty tin cậy đã bị thu hồi',
+      subject: 'Thông báo thu hồi trạng thái công ty tin cậy',
       text: [
         greeting,
-        `Trạng thái Công ty tin cậy của ${companyName} đã bị thu hồi.${reasonLine}\nCác tin tuyển dụng mới sẽ quay lại quy trình chờ quản trị viên duyệt thủ công.`,
+        `Doanh nghiệp “${companyName}” đã bị thu hồi trạng thái công ty tin cậy.${reasonLine}`,
+        'Các tin tuyển dụng mới của Quý công ty sẽ cần quản trị viên phê duyệt trước khi hiển thị công khai.',
         signature,
       ].join('\n\n'),
     };
