@@ -1,0 +1,417 @@
+import { JobLevel, JobType } from '@prisma/client';
+import {
+  DEFAULT_USER_AGENT,
+  deterministicUuid,
+  extractWebsite,
+  stripHtml,
+  USD_TO_VND,
+} from '../normalizers';
+import { CrawlStore } from '../types';
+
+interface VnwSkill {
+  skillId?: number;
+  skillName?: string;
+}
+
+interface VnwBenefit {
+  benefitNameVI?: string;
+  benefitName?: string;
+  benefitValue?: string;
+}
+
+interface VnwLocation {
+  address?: string;
+  cityNameVI?: string;
+  cityName?: string;
+}
+
+interface VnwIndustry {
+  industryV3NameVI?: string;
+  industryV3Name?: string;
+}
+
+interface VnwJobItem {
+  jobId: number;
+  jobTitle: string;
+  jobUrl?: string;
+  companyId?: number;
+  companyName?: string;
+  companyProfile?: string;
+  companyLogo?: string;
+  companyUrl?: string;
+  companySize?: string;
+  companySizeVI?: string;
+  companySizeId?: number;
+  jobDescription?: string;
+  jobRequirement?: string;
+  skills?: VnwSkill[];
+  benefits?: VnwBenefit[];
+  workingLocations?: VnwLocation[];
+  address?: string;
+  industriesV3?: VnwIndustry[];
+  jobFunction?: {
+    parentId?: number;
+    parentNameVI?: string;
+    parentName?: string;
+  };
+  jobLevel?: string;
+  jobLevelVI?: string;
+  yearsOfExperience?: number;
+  typeWorkingId?: number;
+  salaryMin?: number;
+  salaryMax?: number;
+  salaryCurrency?: string;
+  prettySalary?: string;
+  createdOn?: string;
+  approvedOn?: string;
+  expiredOn?: string;
+}
+
+interface VnwSearchResponse {
+  meta?: {
+    code?: number;
+    nbHits?: number;
+  };
+  data?: VnwJobItem[];
+}
+
+function mapCompanySize(item: VnwJobItem): string | null {
+  if (item.companySizeVI && item.companySizeVI.trim()) return item.companySizeVI.trim();
+  if (item.companySize && item.companySize.trim()) return item.companySize.trim();
+  switch (item.companySizeId) {
+    case 1:
+      return 'Dưới 25 nhân viên';
+    case 2:
+      return '25-99 nhân viên';
+    case 3:
+      return '100-499 nhân viên';
+    case 4:
+      return '500-999 nhân viên';
+    case 5:
+    case 6:
+      return '1000+ nhân viên';
+    default:
+      return null;
+  }
+}
+
+function mapVnwJobType(item: VnwJobItem): JobType {
+  const titleLower = (item.jobTitle || '').toLowerCase();
+  if (titleLower.includes('intern') || titleLower.includes('thực tập')) {
+    return JobType.INTERNSHIP;
+  }
+  if (titleLower.includes('remote') || titleLower.includes('từ xa')) {
+    return JobType.REMOTE;
+  }
+  if (
+    titleLower.includes('part-time') ||
+    titleLower.includes('part time') ||
+    item.typeWorkingId === 2
+  ) {
+    return JobType.PART_TIME;
+  }
+  if (
+    titleLower.includes('contract') ||
+    titleLower.includes('freelance') ||
+    item.typeWorkingId === 3
+  ) {
+    return JobType.CONTRACT;
+  }
+  return JobType.FULL_TIME;
+}
+
+function mapVnwJobLevel(item: VnwJobItem): JobLevel {
+  const titleLower = (item.jobTitle || '').toLowerCase();
+  const levelLower = `${item.jobLevel || ''} ${item.jobLevelVI || ''}`.toLowerCase();
+
+  if (
+    titleLower.includes('intern') ||
+    titleLower.includes('thực tập') ||
+    levelLower.includes('intern')
+  ) {
+    return JobLevel.INTERN;
+  }
+  if (
+    titleLower.includes('manager') ||
+    titleLower.includes('director') ||
+    titleLower.includes('head of') ||
+    titleLower.includes('trưởng phòng') ||
+    levelLower.includes('manager') ||
+    levelLower.includes('director') ||
+    levelLower.includes('quản lý')
+  ) {
+    return JobLevel.MANAGER;
+  }
+  if (
+    titleLower.includes('lead') ||
+    titleLower.includes('principal') ||
+    titleLower.includes('architect') ||
+    titleLower.includes('trưởng nhóm')
+  ) {
+    return JobLevel.LEAD;
+  }
+  if (
+    titleLower.includes('senior') ||
+    titleLower.includes('sr.') ||
+    (item.yearsOfExperience ?? 0) >= 4
+  ) {
+    return JobLevel.SENIOR;
+  }
+  if (
+    titleLower.includes('middle') ||
+    titleLower.includes('mid') ||
+    (item.yearsOfExperience ?? 0) >= 2
+  ) {
+    return JobLevel.MIDDLE;
+  }
+  if (
+    titleLower.includes('fresher') ||
+    levelLower.includes('fresher') ||
+    levelLower.includes('mới tốt nghiệp')
+  ) {
+    return JobLevel.FRESHER;
+  }
+  return JobLevel.JUNIOR;
+}
+
+function normalizeVnwSalary(item: VnwJobItem): { min: number | null; max: number | null } {
+  const currency = (item.salaryCurrency || 'VND').toUpperCase();
+  const rawMin = item.salaryMin ?? 0;
+  const rawMax = item.salaryMax ?? 0;
+
+  if (rawMin <= 0 && rawMax <= 0) {
+    return { min: null, max: null };
+  }
+
+  const toVnd = (val: number): number | null => {
+    if (val <= 0) return null;
+    if (currency === 'USD' || val < 50000) {
+      return Math.round(val * USD_TO_VND);
+    }
+    return Math.round(val);
+  };
+
+  let min = toVnd(rawMin);
+  let max = toVnd(rawMax);
+  if (min !== null && max !== null && min > max) {
+    const tmp = min;
+    min = max;
+    max = tmp;
+  }
+
+  return { min, max };
+}
+
+function extractVnwSkills(item: VnwJobItem): string[] {
+  const fromApi = (item.skills ?? [])
+    .map((s) => (s.skillName || '').trim())
+    .filter((s) => s.length > 0 && s.length <= 60);
+
+  const unique = Array.from(new Set(fromApi));
+  if (unique.length > 0) {
+    return unique.slice(0, 10);
+  }
+
+  const text = `${item.jobTitle} ${item.jobRequirement || ''}`.toLowerCase();
+  const knownSkills = [
+    'NodeJS',
+    'NestJS',
+    'TypeScript',
+    'JavaScript',
+    'React',
+    'VueJS',
+    'Angular',
+    'Java',
+    'Spring Boot',
+    'Python',
+    'C#',
+    '.NET',
+    'Go',
+    'PHP',
+    'PostgreSQL',
+    'MySQL',
+    'MongoDB',
+    'Docker',
+    'Kubernetes',
+    'AWS',
+    'Linux',
+    'Git',
+  ];
+  const inferred = knownSkills.filter((skill) => text.includes(skill.toLowerCase()));
+  if (inferred.length > 0) {
+    return inferred.slice(0, 6);
+  }
+  const fallbackTag =
+    item.industriesV3?.[0]?.industryV3NameVI?.trim() ||
+    item.jobFunction?.parentNameVI?.trim() ||
+    'Tuyển dụng';
+  return [fallbackTag];
+}
+
+function formatVnwBenefits(benefits?: VnwBenefit[]): string | null {
+  if (!benefits || benefits.length === 0) return null;
+  const lines = benefits
+    .map((b) => {
+      const label = (b.benefitNameVI || b.benefitName || '').trim();
+      const val = stripHtml(b.benefitValue);
+      if (label && val) return `• ${label}: ${val}`;
+      if (val) return `• ${val}`;
+      if (label) return `• ${label}`;
+      return '';
+    })
+    .filter(Boolean);
+
+  return lines.length > 0 ? lines.join('\n') : null;
+}
+
+async function fetchVietnamWorksPage(
+  query: string,
+  page: number,
+  hitsPerPage = 30,
+  itOnlyFilter = false,
+): Promise<VnwJobItem[]> {
+  const response = await fetch('https://ms.vietnamworks.com/job-search/v1.0/search', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': DEFAULT_USER_AGENT,
+    },
+    body: JSON.stringify({
+      userId: 0,
+      query,
+      filter: itOnlyFilter
+        ? [{ field: 'jobFunction', value: '[{"parentId":5,"childrenIds":[-1]}]' }]
+        : [],
+      ranges: [],
+      order: [],
+      hitsPerPage,
+      page,
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`VietnamWorks API trả về mã lỗi HTTP ${response.status}`);
+  }
+
+  const json = (await response.json()) as VnwSearchResponse;
+  return json.data ?? [];
+}
+
+function ingestVietnamWorksItems(
+  store: CrawlStore,
+  items: VnwJobItem[],
+  targetLimit: number,
+): void {
+  for (const item of items) {
+    if (store.totalJobs >= targetLimit) break;
+    if (!item.jobId || !item.jobTitle || !item.companyName) continue;
+
+    const jobExternalId = `vnw-job-${item.jobId}`;
+    const cleanCompanyName = item.companyName.trim();
+    const normalizedCompanyName = cleanCompanyName.toLowerCase();
+    const rawCompanyExtId = `vnw-company-${item.companyId || normalizedCompanyName.replace(/[^a-z0-9]+/g, '-')}`;
+    const companyExternalId = store.resolveCompanyExternalId(cleanCompanyName, rawCompanyExtId);
+    const cleanTitle = item.jobTitle.trim();
+
+    if (store.hasJob(jobExternalId, companyExternalId, cleanTitle)) continue;
+
+    const firstLoc = item.workingLocations?.[0];
+    const city = (firstLoc?.cityNameVI || firstLoc?.cityName || 'Hà Nội').trim();
+    const address = (firstLoc?.address || item.address || city).trim();
+    const cleanCompanyDesc = stripHtml(item.companyProfile) || null;
+    const industry =
+      item.industriesV3?.[0]?.industryV3NameVI ||
+      item.jobFunction?.parentNameVI ||
+      'Công nghệ thông tin';
+
+    store.registerCompany({
+      externalId: companyExternalId,
+      name: cleanCompanyName,
+      description: cleanCompanyDesc,
+      website: extractWebsite(cleanCompanyDesc, item.companyUrl),
+      logoUrl: item.companyLogo?.trim() || null,
+      address: address || null,
+      industry,
+      size: mapCompanySize(item),
+    });
+
+    const salary = normalizeVnwSalary(item);
+
+    store.addJob('vietnamworks', {
+      id: deterministicUuid(jobExternalId),
+      externalId: jobExternalId,
+      companyExternalId,
+      companyName: cleanCompanyName,
+      title: cleanTitle,
+      description:
+        stripHtml(item.jobDescription) ||
+        `Tuyển dụng vị trí ${cleanTitle} tại ${cleanCompanyName}.`,
+      requirements: stripHtml(item.jobRequirement) || null,
+      benefits: formatVnwBenefits(item.benefits),
+      location: city,
+      skills: extractVnwSkills(item),
+      salaryMin: salary.min,
+      salaryMax: salary.max,
+      jobType: mapVnwJobType(item),
+      level: mapVnwJobLevel(item),
+      deadline: item.expiredOn ? new Date(item.expiredOn) : null,
+      createdAt: item.approvedOn
+        ? new Date(item.approvedOn)
+        : item.createdOn
+          ? new Date(item.createdOn)
+          : new Date(),
+    });
+  }
+}
+
+async function crawlVietnamWorksPhase(
+  store: CrawlStore,
+  targetLimit: number,
+  itOnlyFilter: boolean,
+  maxPages: number,
+  label: string,
+): Promise<void> {
+  let emptyGrowthPages = 0;
+
+  for (let page = 0; page < maxPages; page++) {
+    if (store.totalJobs >= targetLimit) break;
+    const sizeBefore = store.totalJobs;
+
+    try {
+      const items = await fetchVietnamWorksPage('', page, 100, itOnlyFilter);
+      if (items.length === 0) break;
+
+      ingestVietnamWorksItems(store, items, targetLimit);
+
+      console.log(
+        `  ✔ [VietnamWorks - ${label}] trang ${page + 1}: ${store.sourceCounts.vietnamworks} tin (tổng ${store.totalJobs}/${targetLimit})`,
+      );
+    } catch (err) {
+      console.warn(
+        `  ⚠ [VietnamWorks - ${label}] Bỏ qua trang ${page + 1}:`,
+        err instanceof Error ? err.message : err,
+      );
+      break;
+    }
+
+    if (store.totalJobs === sizeBefore) {
+      emptyGrowthPages++;
+    } else {
+      emptyGrowthPages = 0;
+    }
+    if (emptyGrowthPages >= 2) break;
+  }
+}
+
+export async function crawlVietnamWorks(store: CrawlStore, targetLimit: number): Promise<void> {
+  const remaining = targetLimit - store.totalJobs;
+  console.log(`\n📡 [VietnamWorks] Mục tiêu: tối đa ${remaining} tin Việt Nam...`);
+
+  // Giai đoạn 1: Ưu tiên toàn bộ tin ngành IT trên VietnamWorks
+  await crawlVietnamWorksPhase(store, targetLimit, true, 10, 'IT');
+
+  // Giai đoạn 2: Nếu chưa đủ targetLimit, lấy tiếp các tin đa ngành khác trên VietnamWorks
+  if (store.totalJobs < targetLimit) {
+    await crawlVietnamWorksPhase(store, targetLimit, false, 80, 'Đa ngành');
+  }
+}

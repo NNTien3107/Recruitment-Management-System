@@ -1,6 +1,14 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CreateUserDto } from './dto/create-user.dto';
 import { UsersService } from './users.service';
 
 describe('UsersService', () => {
@@ -31,6 +39,24 @@ describe('UsersService', () => {
       prisma.user.findUnique.mockResolvedValue({ id: '1' });
       await expect(service.create(dto)).rejects.toBeInstanceOf(ConflictException);
       expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('chặn tạo tài khoản với vai trò ADMIN (M8)', async () => {
+      await expect(service.create({ ...dto, role: Role.ADMIN })).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('CreateUserDto từ chối role ADMIN qua ValidationPipe (M8)', async () => {
+      const pipe = new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      });
+      await expect(
+        pipe.transform({ ...dto, role: Role.ADMIN }, { type: 'body', metatype: CreateUserDto }),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('băm mật khẩu trước khi lưu', async () => {
