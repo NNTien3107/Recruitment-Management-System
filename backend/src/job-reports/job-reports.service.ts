@@ -76,17 +76,21 @@ export class JobReportsService {
 
     const threshold = this.getAutoHideThreshold();
 
-    let createdReport: {
-      id: string;
-      jobId: string;
-      reason: ReportReason;
-      description: string | null;
-      status: ReportStatus;
-      createdAt: Date;
+    let txResult: {
+      report: {
+        id: string;
+        jobId: string;
+        reason: ReportReason;
+        description: string | null;
+        status: ReportStatus;
+        createdAt: Date;
+      };
+      revokedTrust: boolean;
+      openReportCount: number;
     };
 
     try {
-      createdReport = await this.prisma.$transaction(async (tx) => {
+      txResult = await this.prisma.$transaction(async (tx) => {
         const report = await tx.jobReport.create({
           data: {
             jobId,
@@ -109,6 +113,8 @@ export class JobReportsService {
           where: { jobId, status: ReportStatus.OPEN },
         });
 
+        let revokedTrust = false;
+
         if (openReportCount >= threshold) {
           const now = new Date();
           // Cập nhật có điều kiện status = APPROVED để tránh race condition khi 2 báo cáo đạt ngưỡng cùng lúc
@@ -130,6 +136,7 @@ export class JobReportsService {
               where: { id: job.companyId },
               data: { isTrusted: false },
             });
+            revokedTrust = Boolean(job.company?.isTrusted);
 
             if (job.company?.ownerId) {
               await this.notifications.notify(
@@ -145,7 +152,7 @@ export class JobReportsService {
           }
         }
 
-        return report;
+        return { report, revokedTrust, openReportCount };
       });
     } catch (error: unknown) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -154,7 +161,21 @@ export class JobReportsService {
       throw error;
     }
 
-    return createdReport;
+    if (txResult.revokedTrust) {
+      await this.audit.log({
+        action: AuditAction.COMPANY_TRUST_REVOKED,
+        actorId: null,
+        entityType: AuditEntity.COMPANY,
+        entityId: job.companyId,
+        metadata: {
+          trigger: 'REPORT_AUTO_HIDE',
+          jobId,
+          openReportCount: txResult.openReportCount,
+        },
+      });
+    }
+
+    return txResult.report;
   }
 
   /**
@@ -370,6 +391,7 @@ export class JobReportsService {
         hiddenByReportsAt: Date | null;
       } | null = null;
       let trustGranted = false;
+      let cleanJobCount = 0;
 
       if (shouldRestore) {
         restoredJob = await tx.job.update({
@@ -389,19 +411,38 @@ export class JobReportsService {
 
         const evaluation = await this.trustService.evaluate(job.companyId, tx);
         trustGranted = evaluation.granted;
+        cleanJobCount = evaluation.cleanJobCount;
       }
 
       return {
         resolvedCount: updatedReports.count,
         restored: shouldRestore,
         trustGranted,
+        cleanJobCount,
         job: restoredJob,
       };
     });
 
+    if (result.trustGranted) {
+      await this.audit.log({
+        action: AuditAction.COMPANY_TRUST_GRANTED,
+        actorId: adminId,
+        entityType: AuditEntity.COMPANY,
+        entityId: job.companyId,
+        metadata: {
+          trigger: 'REPORT_DISMISSED',
+          jobId,
+          cleanJobCount: result.cleanJobCount,
+        },
+      });
+    }
+
     return {
       action: ResolveReportAction.DISMISS,
-      ...result,
+      resolvedCount: result.resolvedCount,
+      restored: result.restored,
+      trustGranted: result.trustGranted,
+      job: result.job,
     };
   }
 }

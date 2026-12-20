@@ -171,6 +171,18 @@ describe('JobReportsService', () => {
         { jobId: 'job-1', jobTitle: 'Senior Backend Engineer' },
         mockTx,
       );
+      expect(mockAudit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: AuditAction.COMPANY_TRUST_REVOKED,
+          actorId: null,
+          entityId: 'company-1',
+          metadata: expect.objectContaining({
+            trigger: 'REPORT_AUTO_HIDE',
+            jobId: 'job-1',
+            openReportCount: 3,
+          }),
+        }),
+      );
     });
 
     it('xử lý an toàn khi 2 báo cáo thứ 3 gửi đồng thời (updateMany trả count = 0)', async () => {
@@ -381,6 +393,18 @@ describe('JobReportsService', () => {
         },
       });
       expect(mockTrustService.evaluate).toHaveBeenCalledWith('company-1', mockTx);
+      expect(mockAudit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: AuditAction.COMPANY_TRUST_GRANTED,
+          actorId: 'admin-1',
+          entityId: 'company-1',
+          metadata: expect.objectContaining({
+            trigger: 'REPORT_DISMISSED',
+            jobId: 'job-1',
+            cleanJobCount: 3,
+          }),
+        }),
+      );
     });
 
     it('DISMISS trên tin đang APPROVED (chưa bị tự ẩn) chỉ đóng báo cáo', async () => {
