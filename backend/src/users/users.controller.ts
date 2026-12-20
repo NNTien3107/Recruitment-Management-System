@@ -6,7 +6,6 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersService } from './users.service';
 import { Role } from '@prisma/client';
 import { Auth } from '../auth/decorators/auth.decorator';
-import { CurrentUser } from '../auth/decorators/current-user.decorator';
 
 @ApiTags('users')
 @Auth(Role.ADMIN)
@@ -34,11 +33,7 @@ export class UsersController {
 
   @Patch(':id')
   @ApiOperation({ summary: 'Cập nhật người dùng' })
-  update(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateUserDto,
-    @CurrentUser('id') actorId: string,
-  ) {
-    return this.usersService.update(id, dto, actorId);
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateUserDto) {
+    return this.usersService.update(id, dto);
   }
 }

@@ -2,7 +2,7 @@ import { Role } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
   IsEmail,
-  IsIn,
+  IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -29,8 +29,6 @@ export class CreateUserDto {
   fullName: string;
 
   @IsOptional()
-  @IsIn([Role.CANDIDATE, Role.RECRUITER], {
-    message: 'Chỉ được phép gán vai trò CANDIDATE hoặc RECRUITER',
-  })
+  @IsEnum(Role)
   role?: Role;
 }

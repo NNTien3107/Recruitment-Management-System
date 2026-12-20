@@ -11,13 +11,9 @@ import {
 } from 'class-validator';
 
 export class CreateCompanyDto {
-  @ApiPropertyOptional({
-    description: 'ID của tài khoản Recruiter sở hữu công ty (tự động lấy từ JWT nếu đã đăng nhập)',
-    format: 'uuid',
-  })
-  @IsOptional()
+  @ApiProperty({ description: 'ID của tài khoản Recruiter sở hữu công ty', format: 'uuid' })
   @IsUUID('4', { message: 'ownerId phải là UUID v4 hợp lệ' })
-  ownerId?: string;
+  ownerId: string;
 
   @ApiProperty({ description: 'Tên công ty', maxLength: 200, example: 'Tech Corp Vietnam' })
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))

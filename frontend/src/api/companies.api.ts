@@ -10,7 +10,7 @@ export interface QueryCompaniesParams {
 }
 
 export interface CreateCompanyPayload {
-  ownerId?: string;
+  ownerId: string;
   name: string;
   description?: string;
   website?: string;
@@ -20,15 +20,7 @@ export interface CreateCompanyPayload {
   size?: string;
 }
 
-export type UpdateCompanyPayload = {
-  name?: string;
-  description?: string | null;
-  website?: string | null;
-  logoUrl?: string | null;
-  address?: string | null;
-  industry?: string | null;
-  size?: string | null;
-};
+export type UpdateCompanyPayload = Omit<Partial<CreateCompanyPayload>, 'ownerId'>;
 
 /**
  * Danh sách công ty công khai
@@ -59,12 +51,13 @@ export async function fetchCompanyById(id: string): Promise<CompanyDetail> {
 
 /**
  * Lấy thông tin công ty của Recruiter hiện tại (UC13.1)
- * Kết nối: GET /api/companies/my-company
+ * Kết nối: GET /api/companies/my-company?ownerId=...
  * Trả về null nếu Recruiter chưa tạo công ty (404 Not Found).
  */
-export async function fetchMyCompany(): Promise<CompanyDetail | null> {
+export async function fetchMyCompany(ownerId: string): Promise<CompanyDetail | null> {
   try {
-    const res = await apiRequest<ApiResponse<CompanyDetail>>('/companies/my-company');
+    const queryString = buildQueryString({ ownerId });
+    const res = await apiRequest<ApiResponse<CompanyDetail>>(`/companies/my-company${queryString}`);
     return res.data;
   } catch (err) {
     if (err instanceof ApiError && err.statusCode === 404) {
