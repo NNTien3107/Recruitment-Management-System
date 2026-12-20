@@ -6,7 +6,6 @@ coverage/
 .env.*
 !.env.example
 uploads/
-backend/uploads/
 *.log
 .DS_Store
 .idea/

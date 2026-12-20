@@ -9,10 +9,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Role } from '@prisma/client';
-import { Auth } from '../auth/decorators/auth.decorator';
-import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CreateJobDto } from './dto/create-job.dto';
 import { QueryJobsDto } from './dto/query-jobs.dto';
 import { UpdateJobDto } from './dto/update-job.dto';
@@ -24,10 +21,12 @@ export class JobsController {
   constructor(private readonly jobsService: JobsService) {}
 
   @Post()
-  @Auth(Role.RECRUITER)
   @ApiOperation({ summary: 'Tạo tin tuyển dụng mới (UC14, BR-04)' })
-  create(@CurrentUser('id') recruiterId: string, @Body() dto: CreateJobDto) {
-    return this.jobsService.create({ ...dto, recruiterId });
+  // TODO: @UseGuards(JwtAuthGuard, RolesGuard)
+  // TODO: @Roles(Role.RECRUITER)
+  // TODO: Lấy recruiterId từ @CurrentUser() thay vì trong body
+  create(@Body() dto: CreateJobDto) {
+    return this.jobsService.create(dto);
   }
 
   @Get()
@@ -39,19 +38,20 @@ export class JobsController {
   }
 
   @Get('my-jobs')
-  @Auth(Role.RECRUITER)
   @ApiOperation({ summary: 'Danh sách tin tuyển dụng của công ty thuộc recruiter hiện tại' })
-  findMyJobs(@CurrentUser('id') recruiterId: string, @Query() query: QueryJobsDto) {
-    return this.jobsService.findAllByRecruiter(recruiterId, query);
-  }
-
-  @Get('my-overview')
-  @Auth(Role.RECRUITER)
-  @ApiOperation({
-    summary: 'Số liệu tuyển dụng của công ty thuộc Recruiter hiện tại (UC20, FR-30)',
+  @ApiQuery({
+    name: 'recruiterId',
+    required: true,
+    description: 'ID của recruiter (tạm thời trước khi có Auth)',
   })
-  getMyOverview(@CurrentUser('id') recruiterId: string) {
-    return this.jobsService.getRecruiterOverview(recruiterId);
+  // TODO: @UseGuards(JwtAuthGuard, RolesGuard)
+  // TODO: @Roles(Role.RECRUITER)
+  // TODO: Thay @Query bằng @CurrentUser() sau khi xong Auth
+  findMyJobs(
+    @Query('recruiterId', ParseUUIDPipe) recruiterId: string,
+    @Query() query: QueryJobsDto,
+  ) {
+    return this.jobsService.findAllByRecruiter(recruiterId, query);
   }
 
   @Get(':id')
@@ -63,34 +63,40 @@ export class JobsController {
   }
 
   @Patch(':id')
-  @Auth(Role.RECRUITER)
   @ApiOperation({ summary: 'Cập nhật tin tuyển dụng (UC14, BR-08)' })
+  @ApiQuery({ name: 'recruiterId', required: true, description: 'ID của recruiter chỉnh sửa tin' })
+  // TODO: @UseGuards(JwtAuthGuard, RolesGuard)
+  // TODO: @Roles(Role.RECRUITER)
+  // TODO: Lấy recruiterId từ @CurrentUser()
   update(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser('id') recruiterId: string,
+    @Query('recruiterId', ParseUUIDPipe) recruiterId: string,
     @Body() dto: UpdateJobDto,
   ) {
     return this.jobsService.update(id, recruiterId, dto);
   }
 
-  @Patch(':id/submit')
-  @Auth(Role.RECRUITER)
-  @ApiOperation({ summary: 'Gửi tin tuyển dụng chờ duyệt (DRAFT/REJECTED -> PENDING)' })
-  submit(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') recruiterId: string) {
-    return this.jobsService.submit(id, recruiterId);
-  }
-
   @Patch(':id/close')
-  @Auth(Role.RECRUITER)
   @ApiOperation({ summary: 'Đóng tin tuyển dụng (UC15)' })
-  close(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') recruiterId: string) {
+  @ApiQuery({ name: 'recruiterId', required: true, description: 'ID của recruiter đóng tin' })
+  // TODO: @UseGuards(JwtAuthGuard, RolesGuard)
+  // TODO: @Roles(Role.RECRUITER)
+  close(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('recruiterId', ParseUUIDPipe) recruiterId: string,
+  ) {
     return this.jobsService.close(id, recruiterId);
   }
 
   @Delete(':id')
-  @Auth(Role.RECRUITER)
   @ApiOperation({ summary: 'Xóa mềm tin tuyển dụng (UC14, BR-05)' })
-  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') recruiterId: string) {
+  @ApiQuery({ name: 'recruiterId', required: true, description: 'ID của recruiter xóa tin' })
+  // TODO: @UseGuards(JwtAuthGuard, RolesGuard)
+  // TODO: @Roles(Role.RECRUITER)
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('recruiterId', ParseUUIDPipe) recruiterId: string,
+  ) {
     return this.jobsService.remove(id, recruiterId);
   }
 }

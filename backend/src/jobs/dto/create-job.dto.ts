@@ -2,12 +2,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { JobLevel, JobStatus, JobType } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
   IsDate,
   IsEnum,
-  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -15,18 +13,13 @@ import {
   IsUUID,
   MaxLength,
   Min,
-  MinDate,
   MinLength,
 } from 'class-validator';
 
 export class CreateJobDto {
-  @ApiPropertyOptional({
-    description: 'ID của tài khoản Recruiter tạo tin (tự động lấy từ JWT nếu đã đăng nhập)',
-    format: 'uuid',
-  })
-  @IsOptional()
+  @ApiProperty({ description: 'ID của tài khoản Recruiter tạo tin', format: 'uuid' })
   @IsUUID('4', { message: 'recruiterId phải là UUID v4 hợp lệ' })
-  recruiterId?: string;
+  recruiterId: string;
 
   @ApiProperty({
     description: 'Tiêu đề tin tuyển dụng',
@@ -72,9 +65,7 @@ export class CreateJobDto {
   })
   @IsArray({ message: 'Kỹ năng phải là một mảng chuỗi' })
   @ArrayNotEmpty({ message: 'Cần có ít nhất 1 kỹ năng' })
-  @ArrayMaxSize(30, { message: 'Tối đa 30 kỹ năng cho mỗi tin tuyển dụng' })
   @IsString({ each: true, message: 'Mỗi kỹ năng phải là chuỗi ký tự' })
-  @MaxLength(50, { each: true, message: 'Mỗi kỹ năng tối đa 50 ký tự' })
   skills: string[];
 
   @ApiPropertyOptional({
@@ -108,15 +99,12 @@ export class CreateJobDto {
     default: JobStatus.DRAFT,
   })
   @IsOptional()
-  @IsIn([JobStatus.DRAFT, JobStatus.PENDING], {
-    message: 'Trạng thái khởi tạo chỉ được là DRAFT hoặc PENDING',
-  })
-  status?: JobStatus;
+  @IsEnum(JobStatus)
+  status?: JobStatus = JobStatus.DRAFT;
 
   @ApiPropertyOptional({ description: 'Hạn chót nộp hồ sơ ứng tuyển' })
   @IsOptional()
   @Type(() => Date)
   @IsDate({ message: 'Hạn chót phải là định dạng ngày hợp lệ' })
-  @MinDate(() => new Date(), { message: 'Hạn chót nộp hồ sơ phải ở tương lai' })
   deadline?: Date;
 }

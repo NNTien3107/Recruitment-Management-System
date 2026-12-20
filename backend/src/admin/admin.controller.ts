@@ -1,26 +1,16 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Role } from '@prisma/client';
-import { Auth } from '../auth/decorators/auth.decorator';
-import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AdminService } from './admin.service';
-import { QueryAdminCompaniesDto } from './dto/query-admin-companies.dto';
 import { QueryAdminJobsDto } from './dto/query-admin-jobs.dto';
 import { QueryAdminUsersDto } from './dto/query-admin-users.dto';
 import { RejectJobDto } from './dto/reject-job.dto';
-import { TakedownJobDto } from './dto/takedown-job.dto';
 
 @ApiTags('admin')
-@Auth(Role.ADMIN)
 @Controller('admin')
+// TODO: @UseGuards(JwtAuthGuard, RolesGuard)
+// TODO: @Roles(Role.ADMIN)
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
-
-  @Get('dashboard')
-  @ApiOperation({ summary: 'Tổng quan hệ thống tuyển dụng (UC24, FR-34)' })
-  getDashboard() {
-    return this.adminService.getDashboard();
-  }
 
   @Get('users')
   @ApiOperation({
@@ -77,41 +67,5 @@ export class AdminController {
   })
   rejectJob(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectJobDto) {
     return this.adminService.rejectJob(id, dto);
-  }
-
-  @Patch('jobs/:id/takedown')
-  @ApiOperation({
-    summary: 'Gỡ tin tuyển dụng đã duyệt hoặc đang bị tự ẩn kèm lý do (UC29)',
-  })
-  takedownJob(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: TakedownJobDto,
-    @CurrentUser('id') adminId: string,
-  ) {
-    return this.adminService.takedownJob(id, dto, adminId);
-  }
-
-  @Get('companies')
-  @ApiOperation({
-    summary: 'Danh sách công ty dành cho Admin quản lý trạng thái Công ty tin cậy (UC29)',
-  })
-  findAllCompanies(@Query() query: QueryAdminCompaniesDto) {
-    return this.adminService.findAllCompanies(query);
-  }
-
-  @Patch('companies/:id/trust')
-  @ApiOperation({
-    summary: 'Bật trạng thái Công ty tin cậy bằng tay (UC29)',
-  })
-  trustCompany(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.trustCompany(id);
-  }
-
-  @Patch('companies/:id/untrust')
-  @ApiOperation({
-    summary: 'Tắt và khóa trạng thái Công ty tin cậy bằng tay (UC29)',
-  })
-  untrustCompany(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.untrustCompany(id);
   }
 }

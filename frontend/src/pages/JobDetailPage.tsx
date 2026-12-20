@@ -1,48 +1,18 @@
-import { useContext, useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { fetchJobById } from '../api/jobs.api';
-import { ApplyJobModal } from '../components/common/ApplyJobModal';
-import { ReportJobModal } from '../components/common/ReportJobModal';
 import { AppLink } from '../components/Router';
-import {
-  BanknoteIcon,
-  BriefcaseIcon,
-  ClockIcon,
-  LayersIcon,
-  MapPinIcon,
-} from '../components/ui/Icons';
-import { AuthContext } from '../features/auth/auth-context';
 import type { JobItem } from '../types/models';
 import { formatDate, formatSalary, JOB_LEVEL_LABELS, JOB_TYPE_LABELS } from '../utils/formatters';
 
 interface JobDetailPageProps {
-  jobId?: string;
+  jobId: string;
 }
 
-export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
-  const params = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const auth = useContext(AuthContext);
-  const jobId = propJobId ?? params.id ?? '';
+export function JobDetailPage({ jobId }: JobDetailPageProps) {
   const [job, setJob] = useState<JobItem | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [applyModalJobId, setApplyModalJobId] = useState<string | null>(null);
-  const [appliedForJobId, setAppliedForJobId] = useState<string | null>(null);
-  const [reportModalJobId, setReportModalJobId] = useState<string | null>(null);
-  const [reportedForJobId, setReportedForJobId] = useState<string | null>(null);
-  const [applyFeedback, setApplyFeedback] = useState<{
-    jobId: string;
-    type: 'success' | 'error';
-    text: string;
-    showApplicationsLink?: boolean;
-  } | null>(null);
-
-  const hasApplied = appliedForJobId === jobId;
-  const hasReported = reportedForJobId === jobId;
-  const isCandidate = auth?.user?.role === 'CANDIDATE';
-  const currentFeedback = applyFeedback?.jobId === jobId ? applyFeedback : null;
+  const [applyNoticeVisible, setApplyNoticeVisible] = useState<boolean>(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -68,25 +38,8 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
   }, [jobId]);
 
   const handleApplyClick = () => {
-    if (hasApplied) return;
-    if (auth?.status === 'loading') return;
-
-    if (!auth?.user) {
-      navigate('/login', { state: { from: location } });
-      return;
-    }
-
-    if (auth.user.role !== 'CANDIDATE') {
-      setApplyFeedback({
-        jobId,
-        type: 'error',
-        text: 'Chỉ tài khoản Ứng viên mới có thể nộp hồ sơ ứng tuyển.',
-      });
-      return;
-    }
-
-    setApplyFeedback(null);
-    setApplyModalJobId(jobId);
+    // TODO: Kết nối modal ứng tuyển (UC09 - Oanh)
+    setApplyNoticeVisible(true);
   };
 
   if (loading) {
@@ -144,122 +97,48 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
 
             <div className="rms-detail-badges">
               <span className="rms-badge rms-badge-salary">
-                <BanknoteIcon size={14} />
-                {formatSalary(job.salaryMin, job.salaryMax)}
+                💰 {formatSalary(job.salaryMin, job.salaryMax)}
               </span>
+              <span className="rms-badge rms-badge-neutral">📍 {job.location}</span>
+              <span className="rms-badge rms-badge-info">💼 {JOB_TYPE_LABELS[job.jobType]}</span>
+              <span className="rms-badge rms-badge-purple">🎯 {JOB_LEVEL_LABELS[job.level]}</span>
               <span className="rms-badge rms-badge-neutral">
-                <MapPinIcon size={14} />
-                {job.location}
-              </span>
-              <span className="rms-badge rms-badge-info">
-                <BriefcaseIcon size={14} />
-                {JOB_TYPE_LABELS[job.jobType]}
-              </span>
-              <span className="rms-badge rms-badge-purple">
-                <LayersIcon size={14} />
-                {JOB_LEVEL_LABELS[job.level]}
-              </span>
-              <span className="rms-badge rms-badge-neutral">
-                <ClockIcon size={14} />
-                Hạn nộp: {formatDate(job.deadline)}
+                ⏳ Hạn nộp: {formatDate(job.deadline)}
               </span>
             </div>
           </div>
         </div>
 
         <div className="rms-detail-cta">
+          {/* TODO: Kết nối modal ứng tuyển (UC09 - Oanh) */}
           <button
             type="button"
             className="rms-btn rms-btn-primary rms-btn-lg"
-            disabled={hasApplied}
             onClick={handleApplyClick}
           >
-            {hasApplied ? 'Đã ứng tuyển' : 'Ứng tuyển ngay'}
+            Ứng tuyển ngay
           </button>
-          {isCandidate && job.status === 'APPROVED' && (
-            <button
-              type="button"
-              className="rms-btn rms-btn-outline rms-btn-sm"
-              disabled={hasReported}
-              onClick={() => {
-                setApplyFeedback(null);
-                setReportModalJobId(job.id);
-              }}
-            >
-              {hasReported ? 'Đã báo cáo' : 'Báo cáo tin'}
-            </button>
-          )}
           <span className="rms-detail-posted-date">
             Đăng ngày: {formatDate(job.approvedAt || job.createdAt)}
           </span>
         </div>
       </section>
 
-      {currentFeedback && (
-        <div
-          className={`rms-alert ${
-            currentFeedback.type === 'success' ? 'rms-alert-success' : 'rms-alert-error'
-          }`}
-          role={currentFeedback.type === 'error' ? 'alert' : 'status'}
-        >
+      {applyNoticeVisible && (
+        <div className="rms-alert rms-alert-info" role="status">
           <div>
-            {currentFeedback.text}{' '}
-            {currentFeedback.type === 'success' && currentFeedback.showApplicationsLink !== false && (
-              <AppLink to="/candidate/applications" style={{ fontWeight: 600 }}>
-                Xem lịch sử ứng tuyển →
-              </AppLink>
-            )}
+            <strong>Thông báo tích hợp (UC09):</strong> Tính năng nộp CV ứng tuyển thuộc module{' '}
+            <code>Candidate &amp; Applications</code> (Oanh phụ trách) đang chờ tích hợp.
           </div>
           <button
             type="button"
             className="rms-btn rms-btn-outline rms-btn-sm"
-            onClick={() => setApplyFeedback(null)}
+            onClick={() => setApplyNoticeVisible(false)}
           >
-            Đóng
+            Đã hiểu
           </button>
         </div>
       )}
-
-      <ApplyJobModal
-        isOpen={applyModalJobId === job.id}
-        job={{
-          id: job.id,
-          title: job.title,
-          companyName: company?.name,
-        }}
-        onClose={() => setApplyModalJobId(null)}
-        onSuccess={() => {
-          setAppliedForJobId(job.id);
-          setApplyFeedback({
-            jobId: job.id,
-            type: 'success',
-            text: `Đã nộp hồ sơ ứng tuyển cho vị trí "${job.title}" thành công!`,
-            showApplicationsLink: true,
-          });
-        }}
-      />
-
-      <ReportJobModal
-        isOpen={reportModalJobId === job.id}
-        job={{
-          id: job.id,
-          title: job.title,
-          companyName: company?.name,
-        }}
-        onClose={() => setReportModalJobId(null)}
-        onSuccess={() => {
-          setReportedForJobId(job.id);
-          setApplyFeedback({
-            jobId: job.id,
-            type: 'success',
-            text: 'Cảm ơn bạn đã báo cáo. Đội ngũ quản trị sẽ xem xét tin tuyển dụng này.',
-            showApplicationsLink: false,
-          });
-        }}
-        onAlreadyReported={() => {
-          setReportedForJobId(job.id);
-        }}
-      />
 
       {/* Nội dung chi tiết 2 cột */}
       <div className="rms-detail-grid">

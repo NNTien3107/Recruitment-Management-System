@@ -1,14 +1,29 @@
-import type { AnchorHTMLAttributes } from 'react';
-import { Link } from 'react-router-dom';
+import type { AnchorHTMLAttributes, MouseEvent } from 'react';
+import { navigateTo } from '../utils/navigation';
 
 interface LinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
   to: string;
 }
 
-export function AppLink({ to, children, ...rest }: LinkProps) {
+export function AppLink({ to, onClick, children, ...rest }: LinkProps) {
+  const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (onClick) onClick(e);
+    if (
+      !e.defaultPrevented &&
+      e.button === 0 &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.shiftKey
+    ) {
+      e.preventDefault();
+      navigateTo(to);
+    }
+  };
+
   return (
-    <Link to={to} {...rest}>
+    <a href={to} onClick={handleClick} {...rest}>
       {children}
-    </Link>
+    </a>
   );
 }
