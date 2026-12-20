@@ -16,7 +16,7 @@
 | UC12 | Xem thông báo | Candidate | FR-15 | S |
 | UC26 | Xem lịch phỏng vấn | Candidate | FR-14 | S |
 | UC13 | Quản lý thông tin công ty | Recruiter | FR-21 | M |
-| UC14 | Tạo, sửa, xóa tin tuyển dụng | Recruiter | FR-22, 23 | M |
+| UC14 | Tạo, sửa, xóa tin tuyển dụng (hỗ trợ tự động duyệt với công ty tin cậy) | Recruiter | FR-22, 23 | M |
 | UC15 | Đóng tin tuyển dụng | Recruiter | FR-24 | M |
 | UC16 | Xem danh sách ứng viên theo tin | Recruiter | FR-25 | M |
 | UC17 | Xem hồ sơ, tải CV ứng viên | Recruiter | FR-26 | M |
@@ -25,10 +25,12 @@
 | UC20 | Xem Dashboard tuyển dụng | Recruiter | FR-30 | S |
 | UC21 | Quản lý người dùng | Admin | FR-31 | M |
 | UC22 | Khóa, mở khóa tài khoản | Admin | FR-32 | M |
-| UC23 | Duyệt, từ chối tin tuyển dụng | Admin | FR-33 | M |
+| UC23 | Duyệt, từ chối, gỡ tin tuyển dụng (đánh giá độ tin cậy) | Admin | FR-33 | M |
 | UC24 | Xem Dashboard hệ thống | Admin | FR-34 | S |
 | UC25 | Xem nhật ký hoạt động | Admin | FR-35 | S |
 | UC27 | Gửi thông báo (email và in-app) | Hệ thống | FR-15, 29 | S |
+| UC28 | Báo cáo tin tuyển dụng vi phạm (tự ẩn khi đủ ngưỡng) | Candidate | FR-36 | M |
+| UC29 | Xử lý báo cáo, gỡ tin và quản lý công ty tin cậy | Admin | FR-37, 38 | M |
 
 2. ## **Phạm vi MVP**
 
@@ -44,6 +46,8 @@ MVP gồm **21 use case** trong tổng số 27 use case. Nhóm chọn đưa thê
 | Phỏng vấn và thông báo | UC19 Quản lý lịch phỏng vấn, UC27 Gửi thông báo (email) | Thành |
 
 **Mở rộng sau MVP (6 use case):** UC11 Rút đơn, UC12 Xem thông báo in-app, UC20 Dashboard Recruiter, UC24 Dashboard Admin, UC25 Nhật ký hoạt động, UC26 Ứng viên xem lịch phỏng vấn.
+
+**Mở rộng ngoài 27 use case ban đầu (Giải pháp giảm tải duyệt tin):** UC28 Báo cáo tin tuyển dụng vi phạm (Candidate), UC29 Xử lý báo cáo, gỡ tin và quản lý công ty tin cậy (Admin). Tham khảo chi tiết thiết kế và biểu đồ tại [Bieu-do-va-API-tin-cay-bao-cao.md](Bieu-do-va-API-tin-cay-bao-cao.md).
 
 **Nâng cao nếu còn thời gian:** quên mật khẩu, xác thực email, lưu việc làm yêu thích.
 
@@ -86,6 +90,7 @@ MVP gồm **21 use case** trong tổng số 27 use case. Nhóm chọn đưa thê
 | FR-14 | Xem lịch phỏng vấn của mình | S |
 | FR-15 | Nhận và xem thông báo trong hệ thống (in-app) | S |
 | FR-16 | Lưu việc làm yêu thích | C |
+| FR-36 | Báo cáo tin tuyển dụng đang hiển thị công khai khi phát hiện vi phạm (mỗi ứng viên tối đa 1 lần/tin) | M |
 
 #### **Nhóm tìm kiếm việc làm (Guest và Candidate)**
 
@@ -117,9 +122,11 @@ MVP gồm **21 use case** trong tổng số 27 use case. Nhóm chọn đưa thê
 | ----- | ----- | ----- |
 | FR-31 | Xem danh sách, tìm kiếm, lọc người dùng (Candidate, Recruiter) | M |
 | FR-32 | Khóa / mở khóa tài khoản | M |
-| FR-33 | Duyệt hoặc từ chối tin tuyển dụng (kèm lý do từ chối) | M |
+| FR-33 | Duyệt, từ chối hoặc gỡ tin tuyển dụng (kèm lý do) | M |
 | FR-34 | Xem Dashboard tổng quan (số người dùng, tin, đơn ứng tuyển) | S |
 | FR-35 | Xem nhật ký hoạt động hệ thống (audit log) | S |
+| FR-37 | Xem hàng đợi tin bị báo cáo và xử lý theo hướng gỡ tin (TAKEDOWN) hoặc bỏ qua báo cáo (DISMISS) | M |
+| FR-38 | Xem danh sách công ty kèm số tin sạch, số vi phạm và bật/tắt trạng thái công ty tin cậy | M |
 
 ## 
 
@@ -136,6 +143,9 @@ Các quy tắc này trở thành ràng buộc trong Database và logic trong ser
 | BR-05 | Không xóa cứng tin đã có đơn ứng tuyển | Soft delete (`deletedAt`) hoặc đóng tin |
 | BR-06 | Tài khoản bị khóa: mọi refresh token bị vô hiệu | `AuthService` thu hồi token khi Admin khóa |
 | BR-07 | Chỉ tạo lịch phỏng vấn khi đơn từ REVIEWING trở đi và chưa ở trạng thái cuối | Kiểm tra trong `InterviewsService` |
-| BR-08 | Sửa nội dung quan trọng của tin đã APPROVED thì quay về PENDING để duyệt lại | `JobsService.update` |
+| BR-08 | Sửa nội dung quan trọng của tin đã APPROVED thì quay về PENDING để duyệt lại (ngoại trừ công ty tin cậy theo BR-09) | `JobsService.update` |
+| BR-09 | Tin của công ty tin cậy (`isTrusted = true`) khi gửi duyệt hoặc sửa nội dung quan trọng tự động ở trạng thái `APPROVED` (`approvalSource = AUTO_TRUSTED`) | `JobsService` |
+| BR-10 | Khi tin `APPROVED` có từ 3 người báo cáo khác nhau (`OPEN`), tin tự quay về `PENDING` (`hiddenByReportsAt`), `approvedAt = null`, công ty mất `isTrusted` | `JobReportsService.create` |
+| BR-11 | Công ty trở thành tin cậy khi có ít nhất 3 tin sạch (`approvalSource = ADMIN`, `APPROVED`/`CLOSED`), `violationCount = 0` và `trustLocked = false` | `TrustService.evaluate` |
 
 ## 
