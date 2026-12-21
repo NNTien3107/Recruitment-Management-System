@@ -19,6 +19,7 @@ describe('JobReportsService', () => {
   let service: JobReportsService;
 
   const mockTx = {
+    $queryRaw: jest.fn(),
     jobReport: {
       create: jest.fn(),
       count: jest.fn(),
@@ -83,6 +84,7 @@ describe('JobReportsService', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     mockConfigService.get.mockReturnValue(3);
+    mockTx.$queryRaw.mockResolvedValue([{ id: 'job-1', status: JobStatus.APPROVED }]);
     mockPrisma.$transaction.mockImplementation((arg: unknown) => {
       if (typeof arg === 'function') {
         return (arg as (tx: typeof mockTx) => unknown)(mockTx);
@@ -165,6 +167,8 @@ describe('JobReportsService', () => {
         where: { id: 'company-1' },
         data: { isTrusted: false },
       });
+      expect(mockTx.$queryRaw).toHaveBeenCalled();
+      expect(mockTx.jobReport.create).toHaveBeenCalled();
       expect(mockNotifications.notify).toHaveBeenCalledWith(
         'recruiter-1',
         NotificationType.JOB_HIDDEN_BY_REPORTS,
@@ -205,6 +209,17 @@ describe('JobReportsService', () => {
       expect(result.id).toBe('report-4');
       expect(mockTx.company.update).not.toHaveBeenCalled();
       expect(mockNotifications.notify).not.toHaveBeenCalled();
+    });
+
+    it('từ chối tạo báo cáo nếu tin đã chuyển khỏi APPROVED trong lúc chờ lock FOR UPDATE (H1)', async () => {
+      mockPrisma.job.findFirst.mockResolvedValue(baseApprovedJob);
+      mockTx.$queryRaw.mockResolvedValue([{ id: 'job-1', status: JobStatus.PENDING }]);
+
+      await expect(
+        service.create('job-1', 'candidate-4', { reason: ReportReason.SCAM }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(mockTx.jobReport.create).not.toHaveBeenCalled();
     });
 
     it('trả 409 Conflict khi cùng một ứng viên báo cáo lại tin đã báo cáo', async () => {

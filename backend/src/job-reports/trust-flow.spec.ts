@@ -123,6 +123,10 @@ describe('Trust & Report Flow (BR-09, BR-10, BR-11)', () => {
   });
 
   const prismaClient = {
+    $queryRaw: jest.fn((_strings: TemplateStringsArray, jobId: string) => {
+      const found = jobsState.find((j) => j.id === jobId);
+      return Promise.resolve(found ? [{ id: found.id, status: found.status }] : []);
+    }),
     company: {
       findUnique: jest.fn(({ where }: { where: { id?: string; ownerId?: string } }) =>
         where.id === companyState.id || where.ownerId === companyState.ownerId
