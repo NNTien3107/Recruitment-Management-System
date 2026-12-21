@@ -185,6 +185,7 @@ describe('AdminService', () => {
     });
 
     it('khóa thành công tài khoản và thu hồi toàn bộ refresh token của người dùng (BR-06)', async () => {
+      prisma.$transaction.mockImplementation((fn: (tx: typeof prisma) => unknown) => fn(prisma));
       prisma.user.findUnique.mockResolvedValue({
         id: 'user-1',
         email: 'user1@test.com',
@@ -209,7 +210,7 @@ describe('AdminService', () => {
         }),
       );
       expect(authService.revokeAllUserTokens).toHaveBeenCalledTimes(1);
-      expect(authService.revokeAllUserTokens).toHaveBeenCalledWith('user-1');
+      expect(authService.revokeAllUserTokens).toHaveBeenCalledWith('user-1', prisma);
     });
   });
 

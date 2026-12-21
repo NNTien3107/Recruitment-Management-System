@@ -1,7 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+
+export type RotateTokenResult =
+  { status: 'ROTATED'; rawToken: string } | { status: 'LOCKED' } | { status: 'ALREADY_REVOKED' };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -64,10 +68,54 @@ export class RefreshTokensService {
     });
   }
 
-  async revokeAllForUser(userId: string): Promise<void> {
-    await this.prisma.refreshToken.updateMany({
+  async revokeAllForUser(userId: string, tx?: Prisma.TransactionClient): Promise<void> {
+    const db = tx ?? this.prisma;
+    await db.refreshToken.updateMany({
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date() },
+    });
+  }
+
+  /**
+   * Xoay refresh token nguyên tử trong một transaction (H2):
+   * khóa hàng User (FOR UPDATE) để tuần tự hóa với thao tác khóa tài khoản,
+   * đảm bảo không phát hành token mới sau khi tài khoản đã bị khóa.
+   */
+  async rotateIfActiveAndUnlocked(
+    tokenId: string,
+    userId: string,
+    familyId: string,
+  ): Promise<RotateTokenResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const [lockedUser] = await tx.$queryRaw<Array<{ isLocked: boolean }>>`
+        SELECT "isLocked" FROM "users" WHERE "id" = ${userId} FOR UPDATE
+      `;
+
+      if (!lockedUser || lockedUser.isLocked) {
+        await this.revokeAllForUser(userId, tx);
+        return { status: 'LOCKED' };
+      }
+
+      const { count } = await tx.refreshToken.updateMany({
+        where: { id: tokenId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+
+      if (count !== 1) {
+        return { status: 'ALREADY_REVOKED' };
+      }
+
+      const rawToken = randomBytes(48).toString('base64url');
+      await tx.refreshToken.create({
+        data: {
+          userId,
+          familyId,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(Date.now() + this.ttlMs),
+        },
+      });
+
+      return { status: 'ROTATED', rawToken };
     });
   }
 }
