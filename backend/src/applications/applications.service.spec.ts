@@ -40,6 +40,7 @@ describe('ApplicationsService', () => {
       updateMany: jest.fn(),
       updateManyAndReturn: jest.fn(),
     },
+    $queryRaw: jest.fn(),
     $transaction: jest.fn((callbackOrArray) => {
       if (typeof callbackOrArray === 'function') {
         return callbackOrArray(mockPrisma);
@@ -122,6 +123,7 @@ describe('ApplicationsService', () => {
 
       const result = await service.apply(candidateId, dto);
 
+      expect(mockPrisma.$queryRaw).toHaveBeenCalled();
       expect(mockPrisma.application.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           candidateId,

@@ -1,3 +1,6 @@
+# CHÚ Ý: Cấu hình Docker Compose này CHỈ DÀNH CHO PHÁT TRIỂN LOCAL.
+# Không dùng nguyên trạng để triển khai production; xem docker-compose.prod.yml.
+
 services:
   db:
     image: postgres:16-alpine
@@ -8,7 +11,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-recruitment_pass}
       POSTGRES_DB: ${POSTGRES_DB:-recruitment_db}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -18,7 +21,9 @@ services:
       retries: 10
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      target: development
     container_name: rms-backend
     restart: unless-stopped
     environment:
