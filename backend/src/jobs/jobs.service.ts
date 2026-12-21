@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -380,13 +381,28 @@ export class JobsService {
       approvedAt = null;
     }
 
-    const updatedJob = await this.prisma.job.update({
-      where: { id },
+    // M1: Cập nhật có điều kiện theo trạng thái đã đọc để chống ghi đè thao tác đồng thời
+    const { count } = await this.prisma.job.updateMany({
+      where: {
+        id,
+        status: job.status,
+        deletedAt: null,
+      },
       data: {
         ...dto,
         ...(nextStatus !== undefined && { status: nextStatus }),
         approvedAt,
       },
+    });
+
+    if (count === 0) {
+      throw new ConflictException(
+        'Trạng thái tin tuyển dụng đã thay đổi, vui lòng tải lại trang và thử lại',
+      );
+    }
+
+    const updatedJob = await this.prisma.job.findUniqueOrThrow({
+      where: { id },
       include: {
         company: {
           select: {
@@ -437,8 +453,13 @@ export class JobsService {
       );
     }
 
-    const updatedJob = await this.prisma.job.update({
-      where: { id },
+    // M1: Cập nhật có điều kiện theo trạng thái đã đọc để chống ghi đè thao tác đồng thời
+    const { count } = await this.prisma.job.updateMany({
+      where: {
+        id,
+        status: job.status,
+        deletedAt: null,
+      },
       data: {
         status: targetStatus,
         rejectReason: null,
@@ -448,6 +469,16 @@ export class JobsService {
           hiddenByReportsAt: null,
         }),
       },
+    });
+
+    if (count === 0) {
+      throw new ConflictException(
+        'Trạng thái tin tuyển dụng đã thay đổi, vui lòng tải lại trang và thử lại',
+      );
+    }
+
+    const updatedJob = await this.prisma.job.findUniqueOrThrow({
+      where: { id },
       include: {
         company: {
           select: {
@@ -494,13 +525,27 @@ export class JobsService {
       throw new BadRequestException('Tin tuyển dụng đã được đóng trước đó');
     }
 
-    return this.prisma.job.update({
-      where: { id },
+    // M1: Cập nhật có điều kiện theo trạng thái đã đọc để chống ghi đè thao tác đồng thời
+    const closedAt = new Date();
+    const { count } = await this.prisma.job.updateMany({
+      where: {
+        id,
+        status: job.status,
+        deletedAt: null,
+      },
       data: {
         status: JobStatus.CLOSED,
-        closedAt: new Date(),
+        closedAt,
       },
     });
+
+    if (count === 0) {
+      throw new ConflictException(
+        'Trạng thái tin tuyển dụng đã thay đổi, vui lòng tải lại trang và thử lại',
+      );
+    }
+
+    return this.prisma.job.findUniqueOrThrow({ where: { id } });
   }
 
   /**

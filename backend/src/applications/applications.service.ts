@@ -53,65 +53,73 @@ export class ApplicationsService {
       throw new BadRequestException('CV được chọn không tồn tại hoặc không thuộc sở hữu của bạn');
     }
 
-    // 2. Kiểm tra tin tuyển dụng (Job)
-    const job = await this.prisma.job.findUnique({ where: { id: dto.jobId } });
-    if (!job) {
-      throw new NotFoundException('Tin tuyển dụng không tồn tại');
-    }
+    // 2. M2: Khóa hàng Job và kiểm tra toàn bộ điều kiện (BR-03, BR-02) ngay trong cùng Transaction
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "jobs" WHERE "id" = ${dto.jobId} FOR SHARE`;
 
-    // BR-03: Chỉ ứng tuyển tin đã APPROVED, chưa bị xóa mềm và còn trong ngày hạn nộp theo lịch Việt Nam
-    const isApproved = job.status === 'APPROVED';
-    const isNotDeleted = !job.deletedAt;
-    const isNotExpired = isVietnamDeadlineActive(job.deadline);
+        const job = await tx.job.findUnique({ where: { id: dto.jobId } });
+        if (!job) {
+          throw new NotFoundException('Tin tuyển dụng không tồn tại');
+        }
 
-    if (!isApproved || !isNotDeleted || !isNotExpired) {
-      throw new BadRequestException(
-        'Tin tuyển dụng này hiện không nhận đơn ứng tuyển (đã đóng, chưa duyệt hoặc hết hạn) (BR-03)',
-      );
-    }
+        // BR-03: Chỉ ứng tuyển tin đã APPROVED, chưa bị xóa mềm và còn trong ngày hạn nộp theo lịch Việt Nam
+        const isApproved = job.status === 'APPROVED';
+        const isNotDeleted = !job.deletedAt;
+        const isNotExpired = isVietnamDeadlineActive(job.deadline);
 
-    // BR-02: Kiểm tra ứng viên đã nộp đơn cho tin này chưa
-    const existingApplication = await this.prisma.application.findUnique({
-      where: {
-        candidateId_jobId: {
-          candidateId,
-          jobId: dto.jobId,
-        },
-      },
-    });
+        if (!isApproved || !isNotDeleted || !isNotExpired) {
+          throw new BadRequestException(
+            'Tin tuyển dụng này hiện không nhận đơn ứng tuyển (đã đóng, chưa duyệt hoặc hết hạn) (BR-03)',
+          );
+        }
 
-    if (existingApplication) {
-      throw new ConflictException(
-        'Bạn đã nộp đơn ứng tuyển cho vị trí này rồi. Mỗi ứng viên chỉ được nộp một lần (BR-02)',
-      );
-    }
+        // BR-02: Kiểm tra ứng viên đã nộp đơn cho tin này chưa
+        const existingApplication = await tx.application.findUnique({
+          where: {
+            candidateId_jobId: {
+              candidateId,
+              jobId: dto.jobId,
+            },
+          },
+        });
 
-    // 3. Thực hiện tạo đơn và ghi nhận lịch sử trạng thái đầu tiên trong 1 Transaction
-    const application = await this.prisma.$transaction(async (tx) => {
-      const createdApp = await tx.application.create({
-        data: {
-          candidateId,
-          jobId: dto.jobId,
-          cvId: dto.cvId,
-          coverLetter: dto.coverLetter,
-          status: 'APPLIED',
-        },
+        if (existingApplication) {
+          throw new ConflictException(
+            'Bạn đã nộp đơn ứng tuyển cho vị trí này rồi. Mỗi ứng viên chỉ được nộp một lần (BR-02)',
+          );
+        }
+
+        const createdApp = await tx.application.create({
+          data: {
+            candidateId,
+            jobId: dto.jobId,
+            cvId: dto.cvId,
+            coverLetter: dto.coverLetter,
+            status: 'APPLIED',
+          },
+        });
+
+        await tx.applicationStatusHistory.create({
+          data: {
+            applicationId: createdApp.id,
+            fromStatus: null,
+            toStatus: 'APPLIED',
+            changedById: candidateId,
+            note: 'Ứng viên nộp hồ sơ ứng tuyển',
+          },
+        });
+
+        return createdApp;
       });
-
-      await tx.applicationStatusHistory.create({
-        data: {
-          applicationId: createdApp.id,
-          fromStatus: null,
-          toStatus: 'APPLIED',
-          changedById: candidateId,
-          note: 'Ứng viên nộp hồ sơ ứng tuyển',
-        },
-      });
-
-      return createdApp;
-    });
-
-    return application;
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException(
+          'Bạn đã nộp đơn ứng tuyển cho vị trí này rồi. Mỗi ứng viên chỉ được nộp một lần (BR-02)',
+        );
+      }
+      throw error;
+    }
   }
 
   /**

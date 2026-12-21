@@ -1,4 +1,9 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
   ApplicationStatus,
@@ -23,10 +28,12 @@ describe('JobsService', () => {
   const prisma = {
     job: {
       findFirst: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
       findMany: jest.fn(),
       count: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
     company: {
       findUnique: jest.fn(),
@@ -360,13 +367,18 @@ describe('JobsService', () => {
 
     it('BR-08: tự động chuyển tin APPROVED về PENDING khi sửa nội dung quan trọng', async () => {
       prisma.job.findFirst.mockResolvedValue(mockApprovedJob);
-      prisma.job.update.mockResolvedValue({ ...mockApprovedJob, status: JobStatus.PENDING });
+      prisma.job.updateMany.mockResolvedValue({ count: 1 });
+      prisma.job.findUniqueOrThrow.mockResolvedValue({
+        ...mockApprovedJob,
+        status: JobStatus.PENDING,
+      });
 
       await service.update('job-1', ownerId, { title: 'New Senior Backend Title' });
 
-      const updateCall = prisma.job.update.mock.calls[0] as [
-        { data: { status: JobStatus; approvedAt: null } },
+      const updateCall = prisma.job.updateMany.mock.calls[0] as [
+        { where: { id: string; status: JobStatus }; data: { status: JobStatus; approvedAt: null } },
       ];
+      expect(updateCall[0].where.status).toBe(JobStatus.APPROVED);
       expect(updateCall[0].data.status).toBe(JobStatus.PENDING);
       expect(updateCall[0].data.approvedAt).toBeNull();
     });
@@ -379,11 +391,15 @@ describe('JobsService', () => {
         company: { ownerId, isTrusted: false },
       };
       prisma.job.findFirst.mockResolvedValue(mockDraftJob);
-      prisma.job.update.mockResolvedValue({ ...mockDraftJob, title: 'Updated Draft' });
+      prisma.job.updateMany.mockResolvedValue({ count: 1 });
+      prisma.job.findUniqueOrThrow.mockResolvedValue({
+        ...mockDraftJob,
+        title: 'Updated Draft',
+      });
 
       await service.update('job-2', ownerId, { title: 'Updated Draft' });
 
-      const updateCall = prisma.job.update.mock.calls[0] as [{ data: { status?: JobStatus } }];
+      const updateCall = prisma.job.updateMany.mock.calls[0] as [{ data: { status?: JobStatus } }];
       expect(updateCall[0].data.status).toBeUndefined();
     });
 
@@ -397,11 +413,15 @@ describe('JobsService', () => {
         company: { ownerId, isTrusted: true },
       };
       prisma.job.findFirst.mockResolvedValue(trustedApprovedJob);
-      prisma.job.update.mockResolvedValue({ ...trustedApprovedJob, title: 'Updated Trusted' });
+      prisma.job.updateMany.mockResolvedValue({ count: 1 });
+      prisma.job.findUniqueOrThrow.mockResolvedValue({
+        ...trustedApprovedJob,
+        title: 'Updated Trusted',
+      });
 
       await service.update('job-3', ownerId, { title: 'Updated Trusted' });
 
-      const updateCall = prisma.job.update.mock.calls[0] as [
+      const updateCall = prisma.job.updateMany.mock.calls[0] as [
         { data: { status?: JobStatus; approvedAt: Date } },
       ];
       expect(updateCall[0].data.status).toBeUndefined();
@@ -412,6 +432,15 @@ describe('JobsService', () => {
           entityType: AuditEntity.JOB,
           entityId: 'job-3',
         }),
+      );
+    });
+
+    it('M1: báo lỗi 409 Conflict nếu trạng thái tin đã thay đổi đồng thời khi update', async () => {
+      prisma.job.findFirst.mockResolvedValue(mockApprovedJob);
+      prisma.job.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.update('job-1', ownerId, { title: 'Concurrent Edit' })).rejects.toThrow(
+        ConflictException,
       );
     });
   });
@@ -428,7 +457,8 @@ describe('JobsService', () => {
         company: { ownerId, isTrusted: true },
       };
       prisma.job.findFirst.mockResolvedValue(draftJob);
-      prisma.job.update.mockResolvedValue({
+      prisma.job.updateMany.mockResolvedValue({ count: 1 });
+      prisma.job.findUniqueOrThrow.mockResolvedValue({
         ...draftJob,
         status: JobStatus.APPROVED,
         approvalSource: ApprovalSource.AUTO_TRUSTED,
@@ -437,7 +467,7 @@ describe('JobsService', () => {
       const result = await service.submit('job-1', ownerId);
 
       expect(result.status).toBe(JobStatus.APPROVED);
-      const updateCall = prisma.job.update.mock.calls[0] as [
+      const updateCall = prisma.job.updateMany.mock.calls[0] as [
         { data: { status: JobStatus; approvalSource: ApprovalSource; approvedAt: Date } },
       ];
       expect(updateCall[0].data.status).toBe(JobStatus.APPROVED);
@@ -459,12 +489,27 @@ describe('JobsService', () => {
         company: { ownerId, isTrusted: false },
       };
       prisma.job.findFirst.mockResolvedValue(draftJob);
-      prisma.job.update.mockResolvedValue({ ...draftJob, status: JobStatus.PENDING });
+      prisma.job.updateMany.mockResolvedValue({ count: 1 });
+      prisma.job.findUniqueOrThrow.mockResolvedValue({ ...draftJob, status: JobStatus.PENDING });
 
       const result = await service.submit('job-2', ownerId);
 
       expect(result.status).toBe(JobStatus.PENDING);
       expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it('M1: báo lỗi 409 Conflict nếu trạng thái tin đã thay đổi đồng thời khi submit', async () => {
+      const draftJob = {
+        id: 'job-2',
+        companyId: 'comp-2',
+        title: 'Frontend Engineer',
+        status: JobStatus.DRAFT,
+        company: { ownerId, isTrusted: false },
+      };
+      prisma.job.findFirst.mockResolvedValue(draftJob);
+      prisma.job.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.submit('job-2', ownerId)).rejects.toThrow(ConflictException);
     });
   });
 
@@ -482,15 +527,24 @@ describe('JobsService', () => {
 
     it('đóng tin thành công và cập nhật status = CLOSED', async () => {
       prisma.job.findFirst.mockResolvedValue(mockJob);
-      prisma.job.update.mockResolvedValue({ ...mockJob, status: JobStatus.CLOSED });
+      prisma.job.updateMany.mockResolvedValue({ count: 1 });
+      prisma.job.findUniqueOrThrow.mockResolvedValue({ ...mockJob, status: JobStatus.CLOSED });
 
       await service.close('job-1', ownerId);
 
-      const updateCall = prisma.job.update.mock.calls[0] as [
-        { data: { status: JobStatus; closedAt: Date } },
+      const updateCall = prisma.job.updateMany.mock.calls[0] as [
+        { where: { id: string; status: JobStatus }; data: { status: JobStatus; closedAt: Date } },
       ];
+      expect(updateCall[0].where.status).toBe(JobStatus.APPROVED);
       expect(updateCall[0].data.status).toBe(JobStatus.CLOSED);
       expect(updateCall[0].data.closedAt).toBeDefined();
+    });
+
+    it('M1: báo lỗi 409 Conflict nếu trạng thái tin đã thay đổi đồng thời khi close', async () => {
+      prisma.job.findFirst.mockResolvedValue(mockJob);
+      prisma.job.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.close('job-1', ownerId)).rejects.toThrow(ConflictException);
     });
   });
 
