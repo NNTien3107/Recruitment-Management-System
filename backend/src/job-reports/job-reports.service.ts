@@ -91,6 +91,22 @@ export class JobReportsService {
 
     try {
       txResult = await this.prisma.$transaction(async (tx) => {
+        // Khóa hàng Job (FOR UPDATE) để tuần tự hóa các báo cáo đồng thời trên cùng tin,
+        // tránh việc 2 transaction READ COMMITTED cùng đếm thiếu ngưỡng tự ẩn (H1).
+        const [lockedJob] = await tx.$queryRaw<Array<{ id: string; status: JobStatus }>>`
+          SELECT "id", "status" FROM "jobs" WHERE "id" = ${jobId} FOR UPDATE
+        `;
+
+        if (!lockedJob) {
+          throw new NotFoundException('Không tìm thấy tin tuyển dụng');
+        }
+
+        if (lockedJob.status !== JobStatus.APPROVED) {
+          throw new BadRequestException(
+            'Chỉ có thể báo cáo tin tuyển dụng đang hiển thị công khai',
+          );
+        }
+
         const report = await tx.jobReport.create({
           data: {
             jobId,
