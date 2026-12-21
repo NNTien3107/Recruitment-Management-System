@@ -119,16 +119,18 @@ export class AdminService {
       throw new BadRequestException('Tài khoản này đã bị khóa trước đó');
     }
 
-    const updatedUser = await this.prisma.user.update({
-      where: { id },
-      data: { isLocked: true },
-      select: adminUserSelect,
+    // BR-06 & H2: Khóa tài khoản và thu hồi mọi refresh token trong cùng một transaction
+    return this.prisma.$transaction(async (tx) => {
+      const updatedUser = await tx.user.update({
+        where: { id },
+        data: { isLocked: true },
+        select: adminUserSelect,
+      });
+
+      await this.authService.revokeAllUserTokens(id, tx);
+
+      return updatedUser;
     });
-
-    // BR-06: Tài khoản bị khóa thì mọi refresh token bị vô hiệu ngay lập tức
-    await this.authService.revokeAllUserTokens(id);
-
-    return updatedUser;
   }
 
   /**

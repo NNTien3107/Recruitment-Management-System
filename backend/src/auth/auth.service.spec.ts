@@ -26,6 +26,7 @@ describe('AuthService', () => {
     issue: jest.fn(),
     findByRaw: jest.fn(),
     revokeIfActive: jest.fn(),
+    rotateIfActiveAndUnlocked: jest.fn(),
     revokeByRaw: jest.fn(),
     revokeFamily: jest.fn(),
     revokeAllForUser: jest.fn(),
@@ -175,22 +176,31 @@ describe('AuthService', () => {
 
     it('hai request song song: bên thua bị 401 và thu hồi cả họ', async () => {
       refreshTokens.findByRaw.mockResolvedValue(stored());
-      refreshTokens.revokeIfActive.mockResolvedValue(false);
+      refreshTokens.rotateIfActiveAndUnlocked.mockResolvedValue({ status: 'ALREADY_REVOKED' });
       await expect(service.refresh('raw')).rejects.toBeInstanceOf(UnauthorizedException);
       expect(refreshTokens.revokeFamily).toHaveBeenCalledWith('f1');
     });
 
+    it('tài khoản bị khóa đồng thời trong lúc đang refresh: trả 403 và không cấp token mới (H2)', async () => {
+      refreshTokens.findByRaw.mockResolvedValue(stored());
+      refreshTokens.rotateIfActiveAndUnlocked.mockResolvedValue({ status: 'LOCKED' });
+
+      await expect(service.refresh('raw')).rejects.toBeInstanceOf(ForbiddenException);
+      expect(jwtService.signAsync).not.toHaveBeenCalled();
+    });
+
     it('thành công: xoay token, giữ nguyên familyId', async () => {
       refreshTokens.findByRaw.mockResolvedValue(stored());
-      refreshTokens.revokeIfActive.mockResolvedValue(true);
+      refreshTokens.rotateIfActiveAndUnlocked.mockResolvedValue({
+        status: 'ROTATED',
+        rawToken: 'rt2',
+      });
       jwtService.signAsync.mockResolvedValue('at2');
-      refreshTokens.issue.mockResolvedValue('rt2');
 
       const result = await service.refresh('raw');
 
       expect(result).toEqual({ accessToken: 'at2', refreshToken: 'rt2' });
-      expect(refreshTokens.revokeIfActive).toHaveBeenCalledWith('t1');
-      expect(refreshTokens.issue).toHaveBeenCalledWith('u1', 'f1');
+      expect(refreshTokens.rotateIfActiveAndUnlocked).toHaveBeenCalledWith('t1', 'u1', 'f1');
     });
 
     it('ghi nhật ký TOKEN_REUSE_DETECTED khi token đã thu hồi bị dùng lại', async () => {
