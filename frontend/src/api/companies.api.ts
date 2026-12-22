@@ -86,6 +86,29 @@ export async function createCompany(payload: CreateCompanyPayload): Promise<Comp
   return res.data;
 }
 
+export interface UploadedCompanyLogo {
+  key: string;
+  filename: string;
+  size: number;
+  mimeType: string;
+  logoUrl: string;
+}
+
+/**
+ * Tải lên ảnh logo công ty (PNG/JPEG/WebP/GIF <= 2MB) qua StorageService
+ * Kết nối: POST /api/companies/logo
+ */
+export async function uploadCompanyLogo(file: File): Promise<UploadedCompanyLogo> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const res = await apiRequest<ApiResponse<UploadedCompanyLogo>>('/companies/logo', {
+    method: 'POST',
+    body: formData,
+  });
+  return res.data;
+}
+
 /**
  * Cập nhật thông tin công ty của Recruiter (UC13.3, FR-21)
  * Kết nối: PATCH /api/companies/:id

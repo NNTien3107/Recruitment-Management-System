@@ -114,7 +114,12 @@ export function buildContentDisposition(originalName: string): string {
 export async function streamStoredFile(
   res: Response,
   storedFile: StoredFile,
-  options: { mimeType?: string; downloadName: string },
+  options: {
+    mimeType?: string;
+    downloadName: string;
+    disposition?: 'attachment' | 'inline';
+    cacheControl?: string;
+  },
 ): Promise<void> {
   const { stream } = storedFile;
 
@@ -132,8 +137,16 @@ export async function streamStoredFile(
       if (typeof storedFile.size === 'number' && storedFile.size >= 0) {
         res.setHeader('Content-Length', String(storedFile.size));
       }
-      res.setHeader('Content-Disposition', buildContentDisposition(options.downloadName));
-      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (options.disposition === 'inline') {
+        res.setHeader('Content-Disposition', 'inline');
+        if (options.cacheControl) {
+          res.setHeader('Cache-Control', options.cacheControl);
+        }
+      } else {
+        res.setHeader('Content-Disposition', buildContentDisposition(options.downloadName));
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+      }
     };
 
     const cleanup = () => {
