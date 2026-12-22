@@ -3,6 +3,7 @@ import {
   createCompany,
   fetchMyCompany,
   updateCompany,
+  uploadCompanyLogo,
   type CreateCompanyPayload,
   type UpdateCompanyPayload,
 } from '../api/companies.api';
@@ -72,7 +73,8 @@ export function RecruiterCompanyPage() {
   const [form, setForm] = useState<CompanyFormState>(EMPTY_FORM);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [uploadTodoNotice, setUploadTodoNotice] = useState<string | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState<boolean>(false);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!ownerId) {
@@ -123,13 +125,38 @@ export function RecruiterCompanyPage() {
     }));
   };
 
-  const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleFileInputChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    // TODO: Kết nối API upload file StorageService của Oanh
-    setUploadTodoNotice(
-      `Đã chọn tệp "${file.name}" (${Math.round(file.size / 1024)} KB). Tính năng tải ảnh trực tiếp đang được cập nhật — tạm thời bạn có thể nhập trực tiếp đường dẫn ảnh vào ô URL Logo bên trên.`,
-    );
+
+    const allowedTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+    if (file.type && !allowedTypes.includes(file.type)) {
+      setErrorMsg('Định dạng ảnh không được hỗ trợ. Vui lòng chọn PNG, JPEG, WebP hoặc GIF.');
+      e.target.value = '';
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      setErrorMsg('Kích thước file ảnh không được vượt quá 2MB.');
+      e.target.value = '';
+      return;
+    }
+
+    setUploadingLogo(true);
+    setErrorMsg(null);
+    setUploadNotice(null);
+    try {
+      const uploaded = await uploadCompanyLogo(file);
+      setForm((prev) => ({ ...prev, logoUrl: uploaded.logoUrl }));
+      setUploadNotice(
+        `Đã tải ảnh "${file.name}" lên thành công (${Math.max(1, Math.round(uploaded.size / 1024))} KB). Nhấn lưu để cập nhật hồ sơ công ty.`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Không thể tải lên ảnh logo công ty');
+    } finally {
+      setUploadingLogo(false);
+      e.target.value = '';
+    }
   };
 
   const handleStartEdit = () => {
@@ -502,17 +529,20 @@ export function RecruiterCompanyPage() {
 
                   <div className="rms-field rms-field-full">
                     <label htmlFor="company-logo-file" className="rms-label">
-                      Hoặc tải lên file ảnh Logo từ máy tính (StorageService)
+                      Hoặc tải lên file ảnh Logo từ máy tính (PNG, JPEG, WebP, GIF tối đa 2MB)
                     </label>
-                    {/* TODO: Kết nối API upload file StorageService của Oanh */}
                     <input
                       id="company-logo-file"
                       type="file"
-                      accept="image/png,image/jpeg,image/webp"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
                       className="rms-file-input"
-                      onChange={handleFileInputChange}
+                      disabled={uploadingLogo || saving}
+                      onChange={(e) => void handleFileInputChange(e)}
                     />
-                    {uploadTodoNotice && <p className="rms-todo-hint">{uploadTodoNotice}</p>}
+                    {uploadingLogo && (
+                      <p className="rms-todo-hint">Đang tải ảnh logo lên máy chủ...</p>
+                    )}
+                    {uploadNotice && <p className="rms-todo-hint">{uploadNotice}</p>}
                   </div>
 
                   <div className="rms-field rms-field-full">

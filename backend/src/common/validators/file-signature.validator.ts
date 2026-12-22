@@ -149,3 +149,88 @@ export function validateCvFile(file?: {
     'Định dạng file không được hỗ trợ. Hệ thống chỉ chấp nhận file CV định dạng PDF hoặc DOCX',
   );
 }
+
+export const MAX_COMPANY_LOGO_SIZE = 2 * 1024 * 1024; // 2 MB
+
+export interface ValidatedImageInfo {
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+  extension: '.png' | '.jpg' | '.webp' | '.gif';
+}
+
+/**
+ * Xác thực file ảnh bằng magic bytes (PNG, JPEG, WebP, GIF) và dung lượng tối đa 2MB.
+ * Không chấp nhận SVG để tránh rủi ro XSS khi phục vụ trực tiếp trên trình duyệt.
+ */
+export function validateImageFile(
+  file?: {
+    buffer?: Buffer;
+    originalname?: string;
+    size?: number;
+  },
+  maxSizeBytes: number = MAX_COMPANY_LOGO_SIZE,
+): ValidatedImageInfo {
+  if (!file || !file.buffer || !Buffer.isBuffer(file.buffer)) {
+    throw new BadRequestException('Vui lòng chọn file ảnh để tải lên');
+  }
+
+  const buffer = file.buffer;
+
+  if (buffer.length > maxSizeBytes) {
+    const maxMb = Math.round((maxSizeBytes / (1024 * 1024)) * 10) / 10;
+    throw new BadRequestException(`Kích thước file ảnh không được vượt quá ${maxMb}MB`);
+  }
+
+  if (buffer.length < 12) {
+    throw new BadRequestException('Nội dung file ảnh không hợp lệ hoặc bị hỏng');
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  const isPng =
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a;
+  if (isPng) {
+    return { mimeType: 'image/png', extension: '.png' };
+  }
+
+  // JPEG: FF D8 FF
+  const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  if (isJpeg) {
+    return { mimeType: 'image/jpeg', extension: '.jpg' };
+  }
+
+  // WebP: RIFF....WEBP
+  const isWebp =
+    buffer[0] === 0x52 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x46 &&
+    buffer[8] === 0x57 &&
+    buffer[9] === 0x45 &&
+    buffer[10] === 0x42 &&
+    buffer[11] === 0x50;
+  if (isWebp) {
+    return { mimeType: 'image/webp', extension: '.webp' };
+  }
+
+  // GIF87a / GIF89a
+  const isGif =
+    buffer[0] === 0x47 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x38 &&
+    (buffer[4] === 0x37 || buffer[4] === 0x39) &&
+    buffer[5] === 0x61;
+  if (isGif) {
+    return { mimeType: 'image/gif', extension: '.gif' };
+  }
+
+  throw new BadRequestException(
+    'Định dạng ảnh không được hỗ trợ. Hệ thống chỉ chấp nhận ảnh PNG, JPEG, WebP hoặc GIF',
+  );
+}
