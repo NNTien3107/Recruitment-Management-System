@@ -1,28 +1,43 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
+import type { AuthUser } from '../auth/types/auth-user';
+import { StorageService } from '../common/storage';
+import { normalizeUploadedFilename } from '../common/utils/file-response';
 import { buildPaginated } from '../common/utils/pagination';
+import { validateImageFile } from '../common/validators/file-signature.validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCompanyDto } from './dto/create-company.dto';
 import { QueryCompaniesDto } from './dto/query-companies.dto';
 import { UpdateCompanyDto } from './dto/update-company.dto';
 
+const COMPANY_LOGO_FOLDER = 'company-logos';
+const SAFE_LOGO_FILENAME = /^[0-9a-f-]+\.(png|jpg|webp|gif)$/i;
+
 @Injectable()
 export class CompaniesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storageService: StorageService,
+  ) {}
 
   async create(dto: CreateCompanyDto) {
+    if (!dto.ownerId) {
+      throw new BadRequestException('Thiếu thông tin người sở hữu công ty (ownerId)');
+    }
+
     // 1. Kiểm tra tài khoản người sở hữu
     const owner = await this.prisma.user.findUnique({ where: { id: dto.ownerId } });
     if (!owner) {
       throw new NotFoundException('Không tìm thấy tài khoản người sở hữu');
     }
 
-    if (owner.role !== Role.RECRUITER && owner.role !== Role.ADMIN) {
+    if (owner.role !== Role.RECRUITER) {
       throw new ForbiddenException('Chỉ tài khoản Recruiter mới có thể tạo công ty');
     }
 
@@ -100,17 +115,11 @@ export class CompaniesService {
     const company = await this.prisma.company.findUnique({
       where: { id },
       include: {
-        owner: {
-          select: {
-            id: true,
-            email: true,
-            fullName: true,
-          },
-        },
         jobs: {
           where: {
             status: 'APPROVED',
             deletedAt: null,
+            OR: [{ deadline: null }, { deadline: { gte: new Date() } }],
           },
           orderBy: { createdAt: 'desc' },
           take: 10,
@@ -143,12 +152,58 @@ export class CompaniesService {
     return company;
   }
 
-  async update(id: string, dto: UpdateCompanyDto) {
-    await this.findOne(id);
+  async update(id: string, dto: UpdateCompanyDto, currentUser?: AuthUser) {
+    const company = await this.findOne(id);
+
+    if (currentUser && currentUser.role !== Role.ADMIN && company.ownerId !== currentUser.id) {
+      throw new ForbiddenException('Bạn chỉ có quyền cập nhật thông tin công ty của chính mình');
+    }
 
     return this.prisma.company.update({
       where: { id },
       data: dto,
     });
+  }
+
+  /**
+   * Tải ảnh logo công ty lên StorageService (PNG/JPEG/WebP/GIF <= 2MB).
+   */
+  async uploadLogo(file?: {
+    buffer?: Buffer;
+    originalname?: string;
+    size?: number;
+    mimetype?: string;
+  }) {
+    const validated = validateImageFile(file);
+    const normalizedName = normalizeUploadedFilename(file!.originalname, validated.extension);
+
+    const uploadResult = await this.storageService.upload(
+      {
+        buffer: file!.buffer!,
+        originalname: normalizedName,
+        mimetype: validated.mimeType,
+        size: file!.buffer!.length,
+      },
+      { folder: COMPANY_LOGO_FOLDER, extension: validated.extension },
+    );
+
+    return {
+      key: uploadResult.key,
+      filename: uploadResult.filename,
+      size: uploadResult.size,
+      mimeType: validated.mimeType,
+      logoUrl: `/api/companies/logos/${encodeURIComponent(uploadResult.filename)}`,
+    };
+  }
+
+  /**
+   * Lấy stream ảnh logo công ty từ StorageService để phục vụ công khai.
+   */
+  async getLogoFile(filename: string) {
+    if (!SAFE_LOGO_FILENAME.test(filename)) {
+      throw new BadRequestException('Tên file logo không hợp lệ');
+    }
+
+    return this.storageService.getFile(`${COMPANY_LOGO_FOLDER}/${filename}`);
   }
 }

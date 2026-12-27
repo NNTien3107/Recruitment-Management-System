@@ -31,7 +31,9 @@ Nền tảng web kết nối nhà tuyển dụng và ứng viên, quản lý tr�
 
 > Mỗi tài khoản Recruiter thuộc đúng một công ty. Gửi email là chức năng của hệ thống, không phải actor.
 
-### Phạm vi MVP (21/27 use case)
+### Phạm vi tính năng
+
+MVP ban đầu gồm **21 use case trong 27 use case cốt lõi**:
 
 - **Auth:** đăng ký, đăng nhập, đăng xuất, làm mới token
 - **Công ty & tin tuyển dụng:** quản lý công ty, tạo/sửa/xóa/đóng tin, tìm kiếm và lọc, xem chi tiết việc làm
@@ -40,8 +42,9 @@ Nền tảng web kết nối nhà tuyển dụng và ứng viên, quản lý tr�
 - **Recruiter xử lý ứng viên:** danh sách ứng viên theo tin, xem hồ sơ và tải CV, cập nhật trạng thái
 - **Phỏng vấn & thông báo:** quản lý lịch phỏng vấn, gửi thông báo qua email
 
-**Mở rộng sau MVP:** rút đơn, thông báo in-app, dashboard Recruiter/Admin, nhật ký hoạt động, ứng viên xem lịch phỏng vấn.
-**Nâng cao nếu còn thời gian:** quên mật khẩu, xác thực email, lưu việc làm yêu thích.
+Các use case mở rộng đã được triển khai gồm rút đơn, thông báo in-app, dashboard Recruiter/Admin, audit log, ứng viên xem lịch phỏng vấn, cùng tính năng công ty tin cậy và báo cáo tin vi phạm (UC28–29).
+
+**Chưa triển khai:** đặt lại mật khẩu, xác thực email và lưu việc làm yêu thích (FR-06, FR-07, FR-16; các yêu cầu tùy chọn). Logo công ty hiện nhập bằng URL; chưa hỗ trợ tải ảnh trực tiếp lên.
 
 ## Công nghệ sử dụng
 
@@ -63,49 +66,67 @@ Cố ý không dùng microservices, Redis, message queue, GraphQL, Kubernetes v�
 ## Cấu trúc thư mục
 
 ```text
-<DÁN KẾT QUẢ LỆNH tree VÀO ĐÂY>
+.
+├── backend/
+│   ├── prisma/              # Prisma schema và migrations
+│   ├── scripts/             # Công cụ crawl/đồng bộ tin tuyển dụng
+│   ├── src/                 # NestJS modules và ứng dụng backend
+│   └── test/                # E2E tests
+├── frontend/
+│   ├── public/
+│   └── src/                 # React app: api, components, features, pages
+├── docs/                    # Đặc tả, hướng dẫn, phân công và báo cáo
+├── .github/workflows/       # GitHub Actions CI
+├── docker-compose.yml       # Môi trường phát triển local
+└── docker-compose.prod.yml  # Cấu hình triển khai production
 ```
 
 ## Bắt đầu
 
 ### Yêu cầu
 
-- Node.js >= 20 (chỉnh theo phiên bản nhóm đang dùng)
+- Node.js 22
 - npm
 - Docker và Docker Compose
 - Git
 
-### Cài đặt
+### Chạy toàn bộ bằng Docker (local)
 
 ```bash
 # 1. Clone repo
 git clone <repo-url>
 cd <repo>
 
-# 2. Tạo file môi trường
-cp .env.example .env                       # biến môi trường cho Docker (Postgres)
-cp backend/.env.example backend/.env       # biến môi trường cho Backend
-cp frontend/.env.example frontend/.env     # nếu có
+# 2. Tạo cấu hình local
+cp .env.example .env
 
-# 3. Chạy PostgreSQL (và các service khác) bằng Docker
-docker compose up -d
-
-# 4. Backend
-cd backend
-npm install
-npx prisma migrate dev
-npm run start:dev
-
-# 5. Frontend (mở terminal khác)
-cd frontend
-npm install
-npm run dev
+# 3. Khởi động database, backend và frontend
+docker compose up --build
 ```
 
-Hoặc chạy cả hệ thống bằng một lệnh:
+Backend container tự sinh Prisma Client và áp dụng migrations khi khởi động.
+
+### Chạy backend/frontend ngoài Docker
 
 ```bash
-docker compose up
+# Từ thư mục gốc: tạo .env cho Docker PostgreSQL và chỉ khởi động database
+cp .env.example .env
+docker compose up -d db
+
+# Backend (mở terminal)
+cp backend/.env.example backend/.env
+# Sửa DATABASE_URL trong backend/.env theo thông tin PostgreSQL local
+cd backend
+npm ci
+npx prisma migrate dev
+npm run start:dev
+```
+
+```bash
+# Frontend (mở terminal khác; Vite proxy /api tới backend localhost:3000)
+cd frontend
+npm ci
+npm run dev
 ```
 
 ### Địa chỉ mặc định
@@ -117,19 +138,18 @@ docker compose up
 | Swagger | http://localhost:3000/api/docs |
 | Health check | http://localhost:3000/health |
 
-> Chỉnh lại cổng và đường dẫn cho khớp cấu hình thực tế của dự án.
-
 ## Biến môi trường
 
-Sao chép từ `backend/.env.example`. Các biến chính:
+Khi chạy toàn bộ bằng Docker, sao chép `.env.example` ở thư mục gốc thành `.env`. Khi chạy backend trực tiếp, sao chép `backend/.env.example` thành `backend/.env`.
 
 | Biến | Ý nghĩa |
 |------|---------|
 | `DATABASE_URL` | Chuỗi kết nối PostgreSQL |
 | `JWT_ACCESS_SECRET` | Khóa ký access token |
-| `JWT_REFRESH_SECRET` | Khóa ký refresh token |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Cấu hình email (Mailtrap khi dev) |
-| `CORS_ORIGIN` | Origin của frontend được phép gọi API |
+| `CORS_ORIGINS` | Danh sách origin frontend được phép gọi API, phân tách bằng dấu phẩy |
+| `TRUST_CLEAN_JOB_THRESHOLD` | Số tin sạch tối thiểu để tự cấp trạng thái công ty tin cậy |
+| `REPORT_AUTO_HIDE_THRESHOLD` | Số báo cáo mở cần có để tự ẩn tin |
 
 > Không bao giờ commit file `.env`. Chỉ commit `.env.example`.
 
@@ -172,7 +192,10 @@ Khi backend đang chạy, truy cập Swagger tại `/api/docs` để xem toàn b
 | BR-05 | Không xóa cứng tin đã có đơn ứng tuyển (soft delete hoặc đóng tin) |
 | BR-06 | Tài khoản bị khóa: mọi refresh token bị vô hiệu |
 | BR-07 | Chỉ tạo lịch phỏng vấn khi đơn từ REVIEWING trở đi và chưa ở trạng thái cuối |
-| BR-08 | Sửa nội dung quan trọng của tin đã APPROVED thì quay về PENDING để duyệt lại |
+| BR-08 | Sửa nội dung quan trọng của tin đã APPROVED thì quay về PENDING để duyệt lại, trừ công ty tin cậy theo BR-09 |
+| BR-09 | Tin của công ty tin cậy được tự động duyệt khi gửi duyệt hoặc sửa nội dung quan trọng |
+| BR-10 | Đủ ngưỡng báo cáo mở từ các ứng viên khác nhau thì tin tự ẩn để Admin xem xét |
+| BR-11 | Công ty đạt ngưỡng tin sạch, không có vi phạm và không bị khóa có thể được tự cấp trạng thái tin cậy |
 
 ## Quy trình làm việc với Git
 
@@ -182,7 +205,7 @@ Khi backend đang chạy, truy cập Swagger tại `/api/docs` để xem toàn b
 - Commit theo Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`...).
 - Mỗi PR cần ít nhất 1 người review.
 
-Chi tiết xem [TEAM_GUIDE.md](./TEAM_GUIDE.md).
+Quy trình Git tham khảo [TEAM_GUIDE_1.md](./docs/TEAM_GUIDE_1.md) (tài liệu bàn giao ban đầu; các trạng thái công việc trong đó mang tính lịch sử).
 
 ## Thành viên
 
@@ -195,5 +218,7 @@ Chi tiết xem [TEAM_GUIDE.md](./TEAM_GUIDE.md).
 
 ## Tài liệu liên quan
 
-- [TEAM_GUIDE.md](./TEAM_GUIDE.md): bàn giao hạ tầng, quy ước code, quy tắc Git
-- Tài liệu tổng hợp dự án (Recruitment Management System.pdf)
+- [TEAM_GUIDE_1.md](./docs/TEAM_GUIDE_1.md): tài liệu bàn giao ban đầu, quy ước code và quy tắc Git
+- [Usecase & FR.md](./docs/Usecase%20%26%20FR.md): use case, yêu cầu chức năng và business rules
+- [Tech Stack.md](./docs/Tech%20Stack.md): công nghệ sử dụng
+- [Tổng quan dự án.md](./docs/T%E1%BB%95ng%20quan%20d%E1%BB%B1%20%C3%A1n.md): tổng quan và vai trò người dùng

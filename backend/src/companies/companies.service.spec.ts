@@ -1,6 +1,12 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Role } from '@prisma/client';
+import { StorageService } from '../common/storage';
 import { PrismaService } from '../prisma/prisma.service';
 import { CompaniesService } from './companies.service';
 import { CreateCompanyDto } from './dto/create-company.dto';
@@ -22,11 +28,20 @@ describe('CompaniesService', () => {
     $transaction: jest.fn(),
   };
 
+  const storageService = {
+    upload: jest.fn(),
+    getFile: jest.fn(),
+  };
+
   beforeEach(async () => {
     jest.resetAllMocks();
 
     const module = await Test.createTestingModule({
-      providers: [CompaniesService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        CompaniesService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: StorageService, useValue: storageService },
+      ],
     }).compile();
 
     service = module.get(CompaniesService);
@@ -139,6 +154,86 @@ describe('CompaniesService', () => {
 
       const result = await service.update('comp-1', { name: 'New Name' });
       expect(result).toHaveProperty('name', 'New Name');
+    });
+  });
+
+  describe('uploadLogo & getLogoFile', () => {
+    const validPngBuffer = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]);
+
+    it('tải logo PNG hợp lệ lên StorageService và trả về logoUrl', async () => {
+      storageService.upload.mockResolvedValue({
+        key: 'company-logos/9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d.png',
+        filename: '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d.png',
+        path: '/tmp/uploads/company-logos/9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d.png',
+        size: validPngBuffer.length,
+        mimetype: 'image/png',
+      });
+
+      const result = await service.uploadLogo({
+        buffer: validPngBuffer,
+        originalname: 'logo.png',
+        mimetype: 'image/png',
+        size: validPngBuffer.length,
+      });
+
+      expect(storageService.upload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mimetype: 'image/png',
+          size: validPngBuffer.length,
+        }),
+        { folder: 'company-logos', extension: '.png' },
+      );
+      expect(result.logoUrl).toBe('/api/companies/logos/9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d.png');
+    });
+
+    it('từ chối file không phải ảnh hợp lệ (vd: SVG hoặc text giả mạo đuôi .png)', async () => {
+      const fakeBuffer = Buffer.from('<svg><script>alert(1)</script></svg>');
+
+      await expect(
+        service.uploadLogo({
+          buffer: fakeBuffer,
+          originalname: 'evil.png',
+          mimetype: 'image/png',
+          size: fakeBuffer.length,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(storageService.upload).not.toHaveBeenCalled();
+    });
+
+    it('từ chối ảnh vượt quá 2MB', async () => {
+      const oversizedPng = Buffer.alloc(2 * 1024 * 1024 + 1);
+      validPngBuffer.copy(oversizedPng, 0);
+
+      await expect(
+        service.uploadLogo({
+          buffer: oversizedPng,
+          originalname: 'huge.png',
+          mimetype: 'image/png',
+          size: oversizedPng.length,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(storageService.upload).not.toHaveBeenCalled();
+    });
+
+    it('chặn tên file logo không hợp lệ (chống path traversal)', async () => {
+      await expect(service.getLogoFile('../secret.png')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(storageService.getFile).not.toHaveBeenCalled();
+    });
+
+    it('lấy file logo từ StorageService khi tên file hợp lệ', async () => {
+      const mockStored = { filename: '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d.png', size: 12 };
+      storageService.getFile.mockResolvedValue(mockStored);
+
+      const result = await service.getLogoFile('9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d.png');
+
+      expect(storageService.getFile).toHaveBeenCalledWith(
+        'company-logos/9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d.png',
+      );
+      expect(result).toEqual(mockStored);
     });
   });
 });

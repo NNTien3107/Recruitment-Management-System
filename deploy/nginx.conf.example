@@ -1,0 +1,49 @@
+# File cấu hình Nginx mẫu cho Recruitment Management System (Production).
+# Cách dùng trên Ubuntu:
+#   1. Sao chép file này vào /etc/nginx/sites-available/rms
+#   2. Thay `your-domain.com` và đường dẫn `/opt/rms/frontend/dist` cho đúng server
+#   3. Tạo symlink: sudo ln -s /etc/nginx/sites-available/rms /etc/nginx/sites-enabled/rms
+#   4. Kiểm tra & tải lại: sudo nginx -t && sudo systemctl reload nginx
+#   5. Bật HTTPS miễn phí: sudo certbot --nginx -d your-domain.com
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name your-domain.com;
+
+    # Cho phép upload CV (tối đa 5MB) và logo công ty (tối đa 2MB)
+    client_max_body_size 10m;
+
+    # Phục vụ Frontend build tĩnh (VITE_API_URL=/api npm run build)
+    root /opt/rms/frontend/dist;
+    index index.html;
+
+    # Proxy API sang NestJS container đang lắng nghe tại 127.0.0.1:3000
+    location /api/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+
+    # Health check endpoint
+    location = /health {
+        proxy_pass http://127.0.0.1:3000/health;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+    }
+
+    # Cache lâu dài cho file static đã hash tên từ Vite
+    location /assets/ {
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # SPA fallback cho React Router (không bị 404 khi F5 ở /jobs, /admin/...)
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
