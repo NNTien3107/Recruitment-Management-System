@@ -46,6 +46,19 @@ export class CrawlStore {
     vietnamworks: 0,
     topdev: 0,
   };
+  readonly skippedReasons = new Map<string, number>();
+
+  recordSkip(reason: string): void {
+    this.skippedReasons.set(reason, (this.skippedReasons.get(reason) ?? 0) + 1);
+  }
+
+  get totalSkipped(): number {
+    let sum = 0;
+    for (const count of this.skippedReasons.values()) {
+      sum += count;
+    }
+    return sum;
+  }
 
   get totalJobs(): number {
     return this.jobsMap.size;
@@ -61,10 +74,24 @@ export class CrawlStore {
   }
 
   registerCompany(company: CrawledCompany): void {
-    if (!this.companiesMap.has(company.externalId)) {
+    const existing = this.companiesMap.get(company.externalId);
+    if (!existing) {
       this.companiesMap.set(company.externalId, company);
       this.companyNameSet.set(company.name.trim().toLowerCase(), company.externalId);
+      return;
     }
+
+    // Ưu tiên mô tả công ty dài hơn (đầy đủ hơn từ trang chi tiết)
+    if (
+      company.description &&
+      (!existing.description || company.description.length > existing.description.length)
+    ) {
+      existing.description = company.description;
+    }
+    if (!existing.website && company.website) existing.website = company.website;
+    if (!existing.logoUrl && company.logoUrl) existing.logoUrl = company.logoUrl;
+    if (!existing.address && company.address) existing.address = company.address;
+    if (!existing.size && company.size) existing.size = company.size;
   }
 
   hasJob(jobExternalId: string, companyExternalId: string, title: string): boolean {

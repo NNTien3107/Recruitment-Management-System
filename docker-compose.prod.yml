@@ -1,5 +1,6 @@
-# Cấu hình Docker Compose mẫu cho PRODUCTION.
-# Yêu cầu truyền đầy đủ biến môi trường bảo mật trước khi chạy (không có mật khẩu/secret mặc định).
+# Cấu hình Docker Compose cho PRODUCTION.
+# Sao chép .env.prod.example -> .env.prod, điền đầy đủ biến bảo mật rồi chạy:
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 
 services:
   db:
@@ -24,18 +25,43 @@ services:
       target: production
     container_name: rms-backend-prod
     restart: unless-stopped
+    env_file:
+      - path: .env.prod
+        required: false
     environment:
       NODE_ENV: production
-      PORT: 3000
+      PORT: ${PORT:-3000}
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
       JWT_ACCESS_EXPIRES_IN_SECONDS: ${JWT_ACCESS_EXPIRES_IN_SECONDS:-900}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-7}
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      STORAGE_DIR: /app/uploads
+      TRUST_CLEAN_JOB_THRESHOLD: ${TRUST_CLEAN_JOB_THRESHOLD:-3}
+      REPORT_AUTO_HIDE_THRESHOLD: ${REPORT_AUTO_HIDE_THRESHOLD:-3}
     ports:
-      - "3000:3000"
+      # Chỉ lắng nghe nội bộ 127.0.0.1 để Nginx/Caddy đứng trước reverse proxy
+      - "${BACKEND_BIND_HOST:-127.0.0.1}:${PORT:-3000}:3000"
+    volumes:
+      # Lưu bền vững file CV và logo công ty qua các lần rebuild container
+      - uploads_prod:/app/uploads
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
 volumes:
   pgdata_prod:
+  uploads_prod:

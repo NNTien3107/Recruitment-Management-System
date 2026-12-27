@@ -19,22 +19,20 @@ function parseSourcesArg(): CrawlSource[] {
 
 async function main() {
   const limitArg = process.argv.find((arg) => arg.startsWith('--limit='));
-  const targetLimit = limitArg ? Math.max(1, Number(limitArg.split('=')[1]) || 120) : 120;
+  const targetLimit = limitArg ? Math.max(1, Number(limitArg.split('=')[1]) || 500) : 500;
   const shouldClean = process.argv.includes('--clean');
   const isDryRun = process.argv.includes('--dry-run');
   const sources = parseSourcesArg();
 
   console.log(
-    `🌐 Bắt đầu crawl tối đa ${targetLimit} tin tuyển dụng từ các trang Việt Nam [${sources.join(', ')}]${isDryRun ? ' (DRY RUN)' : ' vào PostgreSQL'}...`,
+    `🌐 Bắt đầu crawl tối đa ${targetLimit} tin tuyển dụng IT đầy đủ từ [${sources.join(', ')}]${isDryRun ? ' (DRY RUN)' : ' vào PostgreSQL'}...`,
   );
 
   const store = new CrawlStore();
   const perSourceQuota = Math.ceil(targetLimit / sources.length);
 
   if (sources.includes('topdev') && store.totalJobs < targetLimit) {
-    const topDevTarget = sources.includes('vietnamworks')
-      ? Math.min(perSourceQuota, 2500)
-      : targetLimit;
+    const topDevTarget = sources.includes('vietnamworks') ? perSourceQuota : targetLimit;
     await crawlTopDev(store, topDevTarget);
   }
 
@@ -43,8 +41,14 @@ async function main() {
   }
 
   console.log(
-    `\n📊 Tổng hợp đã crawl: ${store.totalJobs} tin / ${store.totalCompanies} công ty (TopDev: ${store.sourceCounts.topdev}, VietnamWorks: ${store.sourceCounts.vietnamworks})`,
+    `\n📊 Tổng hợp đã crawl: ${store.totalJobs} tin IT đạt chuẩn / ${store.totalCompanies} công ty (TopDev: ${store.sourceCounts.topdev}, VietnamWorks: ${store.sourceCounts.vietnamworks})`,
   );
+  if (store.totalSkipped > 0) {
+    const breakdown = Array.from(store.skippedReasons.entries())
+      .map(([reason, count]) => `${reason}: ${count}`)
+      .join(', ');
+    console.log(`🧹 Đã lọc bỏ ${store.totalSkipped} tin chưa đạt chất lượng (${breakdown})`);
+  }
 
   if (isDryRun) {
     console.log('🧪 Chế độ --dry-run đang bật, bỏ qua ghi dữ liệu vào PostgreSQL.');

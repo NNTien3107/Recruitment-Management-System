@@ -20,13 +20,14 @@ RUN npm ci
 COPY . .
 RUN npx prisma generate && npm run build
 
-# Stage chạy production (chỉ giữ production dependencies + dist)
+# Stage chạy production (chỉ giữ production dependencies + dist + Prisma CLI đúng phiên bản)
 FROM base AS production
 ENV NODE_ENV=production
 COPY package*.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev && npm install --no-save prisma@6.19.3
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/dist ./dist
+RUN mkdir -p /app/uploads
 EXPOSE 3000
-CMD ["sh", "-c", "npx prisma migrate deploy && npm run start:prod"]
+CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && npm run start:prod"]
