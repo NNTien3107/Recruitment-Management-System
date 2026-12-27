@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { fetchJobById } from '../api/jobs.api';
 import { ApplyJobModal } from '../components/common/ApplyJobModal';
+import { ExpandableText } from '../components/common/ExpandableText';
 import { ReportJobModal } from '../components/common/ReportJobModal';
 import { AppLink } from '../components/Router';
 import {
@@ -204,11 +205,12 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
         >
           <div>
             {currentFeedback.text}{' '}
-            {currentFeedback.type === 'success' && currentFeedback.showApplicationsLink !== false && (
-              <AppLink to="/candidate/applications" style={{ fontWeight: 600 }}>
-                Xem lịch sử ứng tuyển →
-              </AppLink>
-            )}
+            {currentFeedback.type === 'success' &&
+              currentFeedback.showApplicationsLink !== false && (
+                <AppLink to="/candidate/applications" style={{ fontWeight: 600 }}>
+                  Xem lịch sử ứng tuyển →
+                </AppLink>
+              )}
           </div>
           <button
             type="button"
@@ -266,20 +268,35 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
         <div className="rms-detail-main">
           <section className="rms-card">
             <h2 className="rms-section-title">Mô tả công việc</h2>
-            <div className="rms-prose">{job.description}</div>
+            <ExpandableText
+              text={job.description}
+              maxLines={8}
+              resetKey={job.id}
+              className="rms-prose"
+            />
           </section>
 
           {job.requirements && (
             <section className="rms-card">
               <h2 className="rms-section-title">Yêu cầu ứng viên</h2>
-              <div className="rms-prose">{job.requirements}</div>
+              <ExpandableText
+                text={job.requirements}
+                maxLines={8}
+                resetKey={job.id}
+                className="rms-prose"
+              />
             </section>
           )}
 
           {job.benefits && (
             <section className="rms-card">
               <h2 className="rms-section-title">Quyền lợi được hưởng</h2>
-              <div className="rms-prose">{job.benefits}</div>
+              <ExpandableText
+                text={job.benefits}
+                maxLines={8}
+                resetKey={job.id}
+                className="rms-prose"
+              />
             </section>
           )}
 

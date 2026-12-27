@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchPublicJobs } from '../api/jobs.api';
 import { ApplyJobModal, type ApplyJobTarget } from '../components/common/ApplyJobModal';
+import { ExpandableText } from '../components/common/ExpandableText';
 import { AppLink } from '../components/Router';
 import {
   ArrowUpRightIcon,
@@ -856,10 +857,7 @@ export function JobsSearchPage() {
                       <span>
                         {applyFeedback.text}{' '}
                         {applyFeedback.type === 'success' && (
-                          <AppLink
-                            to="/candidate/applications"
-                            className="font-semibold underline"
-                          >
+                          <AppLink to="/candidate/applications" className="font-semibold underline">
                             Xem lịch sử ứng tuyển
                           </AppLink>
                         )}
@@ -953,16 +951,26 @@ export function JobsSearchPage() {
                 <div className="space-y-6 rounded-xl border border-slate-200 bg-white p-6">
                   <div>
                     <h2 className="text-base font-bold text-slate-950">Mô tả công việc</h2>
-                    <div className="mt-3 text-sm leading-7 whitespace-pre-line text-slate-700">
-                      {selectedJob.description}
+                    <div className="mt-3">
+                      <ExpandableText
+                        text={selectedJob.description}
+                        maxLines={8}
+                        resetKey={selectedJob.id}
+                        className="text-sm leading-7 whitespace-pre-line text-slate-700"
+                      />
                     </div>
                   </div>
 
                   {selectedJob.requirements && (
                     <div className="border-t border-slate-100 pt-5">
                       <h2 className="text-base font-bold text-slate-950">Yêu cầu ứng viên</h2>
-                      <div className="mt-3 text-sm leading-7 whitespace-pre-line text-slate-700">
-                        {selectedJob.requirements}
+                      <div className="mt-3">
+                        <ExpandableText
+                          text={selectedJob.requirements}
+                          maxLines={8}
+                          resetKey={selectedJob.id}
+                          className="text-sm leading-7 whitespace-pre-line text-slate-700"
+                        />
                       </div>
                     </div>
                   )}
@@ -970,8 +978,13 @@ export function JobsSearchPage() {
                   {selectedJob.benefits && (
                     <div className="border-t border-slate-100 pt-5">
                       <h2 className="text-base font-bold text-slate-950">Quyền lợi & Phúc lợi</h2>
-                      <div className="mt-3 text-sm leading-7 whitespace-pre-line text-slate-700">
-                        {selectedJob.benefits}
+                      <div className="mt-3">
+                        <ExpandableText
+                          text={selectedJob.benefits}
+                          maxLines={8}
+                          resetKey={selectedJob.id}
+                          className="text-sm leading-7 whitespace-pre-line text-slate-700"
+                        />
                       </div>
                     </div>
                   )}

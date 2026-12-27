@@ -1,4 +1,4 @@
-import { JobLevel, JobStatus, JobType, PrismaClient, Role } from '@prisma/client';
+import { ApprovalSource, JobLevel, JobStatus, JobType, PrismaClient, Role } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { createHash } from 'crypto';
 import { sanitizeVndSalary } from './normalizers';
@@ -17,8 +17,12 @@ export async function syncToDatabase(
     if (process.env.NODE_ENV === 'production') {
       throw new Error('Không cho phép chạy cờ --clean trên môi trường production (BR-05)');
     }
-    console.log('🧹 Đang xóa tin tuyển dụng chưa có đơn ứng tuyển và công ty trống (--clean)...');
-    await prisma.job.deleteMany({ where: { applications: { none: {} } } });
+    console.log(
+      '🧹 Đang xóa tin tuyển dụng chưa có đơn ứng tuyển/báo cáo và công ty trống (--clean)...',
+    );
+    await prisma.job.deleteMany({
+      where: { applications: { none: {} }, reports: { none: {} } },
+    });
     await prisma.company.deleteMany({ where: { jobs: { none: {} } } });
   }
 
@@ -155,6 +159,7 @@ export async function syncToDatabase(
     level: JobLevel;
     status: JobStatus;
     approvedAt: Date | null;
+    approvalSource: ApprovalSource | null;
     deadline: Date | null;
     createdAt: Date;
   }> = [];
@@ -188,6 +193,7 @@ export async function syncToDatabase(
         level: j.level,
         status: initialStatus,
         approvedAt: initialStatus === JobStatus.APPROVED ? j.createdAt : null,
+        approvalSource: initialStatus === JobStatus.APPROVED ? ApprovalSource.ADMIN : null,
         deadline: j.deadline,
         createdAt: j.createdAt,
       });
