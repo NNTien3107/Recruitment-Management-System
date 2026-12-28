@@ -86,7 +86,7 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
   const [loadingCompanies, setLoadingCompanies] = useState<boolean>(false);
   const [processingCompanyId, setProcessingCompanyId] = useState<string | null>(null);
 
-  // ==================== State Tab 2: Quản lý Người dùng (UC21, UC22) ====================
+  // ==================== State Tab 3: Quản lý Người dùng (UC21, UC22) ====================
   const [userRoleFilter, setUserRoleFilter] = useState<Role | ''>('');
   const [userLockFilter, setUserLockFilter] = useState<'true' | 'false' | ''>('');
   const [userKeywordInput, setUserKeywordInput] = useState<string>('');
@@ -532,6 +532,7 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
                     <button
                       type="button"
                       className="rms-btn rms-btn-outline"
+                      disabled={processingJobId === rejectingJob.id}
                       onClick={() => setRejectingJob(null)}
                     >
                       Hủy bỏ

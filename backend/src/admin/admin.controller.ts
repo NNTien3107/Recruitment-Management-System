@@ -67,16 +67,20 @@ export class AdminController {
 
   @Patch('jobs/:id/approve')
   @ApiOperation({ summary: 'Duyệt tin tuyển dụng đang ở trạng thái PENDING (UC23, FR-33)' })
-  approveJob(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.approveJob(id);
+  approveJob(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') adminId: string) {
+    return this.adminService.approveJob(id, adminId);
   }
 
   @Patch('jobs/:id/reject')
   @ApiOperation({
     summary: 'Từ chối tin tuyển dụng đang ở trạng thái PENDING kèm lý do (UC23, FR-33)',
   })
-  rejectJob(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectJobDto) {
-    return this.adminService.rejectJob(id, dto);
+  rejectJob(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RejectJobDto,
+    @CurrentUser('id') adminId: string,
+  ) {
+    return this.adminService.rejectJob(id, dto, adminId);
   }
 
   @Patch('jobs/:id/takedown')
@@ -103,15 +107,15 @@ export class AdminController {
   @ApiOperation({
     summary: 'Bật trạng thái Công ty tin cậy bằng tay (UC29)',
   })
-  trustCompany(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.trustCompany(id);
+  trustCompany(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') adminId: string) {
+    return this.adminService.trustCompany(id, adminId);
   }
 
   @Patch('companies/:id/untrust')
   @ApiOperation({
     summary: 'Tắt và khóa trạng thái Công ty tin cậy bằng tay (UC29)',
   })
-  untrustCompany(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.untrustCompany(id);
+  untrustCompany(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') adminId: string) {
+    return this.adminService.untrustCompany(id, adminId);
   }
 }

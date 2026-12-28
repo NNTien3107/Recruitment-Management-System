@@ -183,9 +183,7 @@ export function RecruiterCompanyPage() {
     setSuccessMsg(null);
 
     if (!ownerId) {
-      setErrorMsg(
-        'Vui lòng chọn hoặc nhập ownerId của tài khoản Recruiter ở thanh công cụ phía trên.',
-      );
+      setErrorMsg('Không xác định được tài khoản Nhà tuyển dụng. Vui lòng đăng nhập lại.');
       return;
     }
 

@@ -18,6 +18,9 @@ export function CompanyDetailPage({ companyId: propCompanyId }: CompanyDetailPag
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!companyId) {
+      return;
+    }
     let cancelled = false;
     const loadCompany = async () => {
       setLoading(true);
@@ -39,6 +42,14 @@ export function CompanyDetailPage({ companyId: propCompanyId }: CompanyDetailPag
       cancelled = true;
     };
   }, [companyId]);
+
+  if (!companyId) {
+    return (
+      <div className="rms-container rms-page-section">
+        <div className="rms-alert rms-alert-error">Mã công ty không hợp lệ.</div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (

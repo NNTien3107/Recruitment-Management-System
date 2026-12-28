@@ -118,6 +118,11 @@ export class ApplicationsService {
           'Bạn đã nộp đơn ứng tuyển cho vị trí này rồi. Mỗi ứng viên chỉ được nộp một lần (BR-02)',
         );
       }
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+        throw new BadRequestException(
+          'CV hoặc tin tuyển dụng không còn khả dụng. Vui lòng tải lại và thử lại.',
+        );
+      }
       throw error;
     }
   }

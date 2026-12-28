@@ -270,10 +270,15 @@ describe('JobsService', () => {
       expect(where.location).toEqual({ contains: 'Hà Nội', mode: 'insensitive' });
       expect(where.jobType).toBe(JobType.FULL_TIME);
       expect(where.level).toBe(JobLevel.SENIOR);
-      expect(where.salaryMax).toEqual({ gte: 15000000 });
-      expect(where.salaryMin).toEqual({ lte: 45000000 });
       expect(Array.isArray(where.AND)).toBe(true);
-      expect((where.AND as Prisma.JobWhereInput[]).length).toBe(2);
+      const andConditions = where.AND as Prisma.JobWhereInput[];
+      expect(andConditions).toHaveLength(4);
+      expect(andConditions).toContainEqual({
+        OR: [{ salaryMax: { gte: 15000000 } }, { salaryMax: null, salaryMin: { gte: 15000000 } }],
+      });
+      expect(andConditions).toContainEqual({
+        OR: [{ salaryMin: { lte: 45000000 } }, { salaryMin: null, salaryMax: { lte: 45000000 } }],
+      });
     });
 
     it('sắp xếp theo lương giảm dần và tăng dần (FR-19)', async () => {

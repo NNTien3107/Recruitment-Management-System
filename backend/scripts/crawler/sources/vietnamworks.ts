@@ -319,7 +319,17 @@ async function fetchVietnamWorksItPage(page: number, hitsPerPage = 50): Promise<
 }
 
 async function fetchVietnamWorksDetail(jobUrl?: string): Promise<VietnamWorksDetailExtract | null> {
-  if (!jobUrl || !/^https?:\/\//i.test(jobUrl)) return null;
+  if (!jobUrl) return null;
+  try {
+    const parsed = new URL(jobUrl);
+    const isAllowedHost =
+      parsed.hostname === 'vietnamworks.com' || parsed.hostname.endsWith('.vietnamworks.com');
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !isAllowedHost) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
 
   try {
     const response = await fetchWithRetry(

@@ -156,6 +156,18 @@ export class JobsService {
       });
     }
 
+    if (salaryMin != null) {
+      andConditions.push({
+        OR: [{ salaryMax: { gte: salaryMin } }, { salaryMax: null, salaryMin: { gte: salaryMin } }],
+      });
+    }
+
+    if (salaryMax != null) {
+      andConditions.push({
+        OR: [{ salaryMin: { lte: salaryMax } }, { salaryMin: null, salaryMax: { lte: salaryMax } }],
+      });
+    }
+
     const where: Prisma.JobWhereInput = {
       status: JobStatus.APPROVED,
       deletedAt: null,
@@ -165,12 +177,6 @@ export class JobsService {
       ...(jobType && { jobType }),
       ...(level && { level }),
       ...(companyId && { companyId }),
-      ...(salaryMin != null && {
-        salaryMax: { gte: salaryMin },
-      }),
-      ...(salaryMax != null && {
-        salaryMin: { lte: salaryMax },
-      }),
     };
 
     let orderBy: Prisma.JobOrderByWithRelationInput | Prisma.JobOrderByWithRelationInput[];

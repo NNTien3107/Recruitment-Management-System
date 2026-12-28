@@ -47,6 +47,9 @@ export const Modal: React.FC<ModalProps> = ({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         style={{
           backgroundColor: '#fff',
           borderRadius: '12px',
@@ -75,6 +78,8 @@ export const Modal: React.FC<ModalProps> = ({
             {title}
           </h3>
           <button
+            type="button"
+            aria-label="Đóng"
             onClick={onClose}
             style={{
               background: 'none',
@@ -96,4 +101,3 @@ export const Modal: React.FC<ModalProps> = ({
     </div>
   );
 };
-

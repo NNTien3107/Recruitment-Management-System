@@ -250,7 +250,7 @@ export class AdminService {
    * Chỉ cho phép duyệt tin đang ở trạng thái PENDING.
    * Đặt approvalSource = ADMIN và gọi TrustService.evaluate trong cùng transaction.
    */
-  async approveJob(id: string) {
+  async approveJob(id: string, actorId?: string) {
     const job = await this.findJobById(id);
 
     if (job.status !== JobStatus.PENDING) {
@@ -288,6 +288,7 @@ export class AdminService {
 
       await this.audit.log({
         action: AuditAction.JOB_APPROVED,
+        actorId,
         entityType: AuditEntity.JOB,
         entityId: id,
         metadata: {
@@ -299,6 +300,7 @@ export class AdminService {
       if (trustResult.granted) {
         await this.audit.log({
           action: AuditAction.COMPANY_TRUST_GRANTED,
+          actorId,
           entityType: AuditEntity.COMPANY,
           entityId: job.companyId,
           metadata: {
@@ -322,7 +324,7 @@ export class AdminService {
    * Chỉ cho phép từ chối tin đang ở trạng thái PENDING.
    * Tăng violationCount + 1 và thu hồi trạng thái tin cậy của công ty.
    */
-  async rejectJob(id: string, dto: RejectJobDto) {
+  async rejectJob(id: string, dto: RejectJobDto, actorId?: string) {
     const job = await this.findJobById(id);
 
     if (job.status !== JobStatus.PENDING) {
@@ -380,6 +382,7 @@ export class AdminService {
 
       await this.audit.log({
         action: AuditAction.JOB_REJECTED,
+        actorId,
         entityType: AuditEntity.JOB,
         entityId: id,
         metadata: {
@@ -391,6 +394,7 @@ export class AdminService {
       if (wasTrusted) {
         await this.audit.log({
           action: AuditAction.COMPANY_TRUST_REVOKED,
+          actorId,
           entityType: AuditEntity.COMPANY,
           entityId: job.companyId,
           metadata: {
@@ -629,7 +633,7 @@ export class AdminService {
    * Bật trạng thái Công ty tin cậy bằng tay (UC29)
    * Đặt isTrusted = true, trustLocked = false, trustedAt = now.
    */
-  async trustCompany(id: string) {
+  async trustCompany(id: string, actorId?: string) {
     const company = await this.prisma.company.findUnique({
       where: { id },
       include: {
@@ -674,6 +678,7 @@ export class AdminService {
 
     await this.audit.log({
       action: AuditAction.COMPANY_TRUST_GRANTED,
+      actorId,
       entityType: AuditEntity.COMPANY,
       entityId: id,
       metadata: {
@@ -691,7 +696,7 @@ export class AdminService {
    * Tắt trạng thái Công ty tin cậy bằng tay (UC29)
    * Đặt isTrusted = false, trustLocked = true (hệ thống không tự bật lại).
    */
-  async untrustCompany(id: string) {
+  async untrustCompany(id: string, actorId?: string) {
     const company = await this.prisma.company.findUnique({
       where: { id },
       include: {
@@ -735,6 +740,7 @@ export class AdminService {
 
     await this.audit.log({
       action: AuditAction.COMPANY_TRUST_REVOKED,
+      actorId,
       entityType: AuditEntity.COMPANY,
       entityId: id,
       metadata: {

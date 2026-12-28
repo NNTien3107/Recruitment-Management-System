@@ -41,7 +41,8 @@ describe('renderEmail', () => {
     expect(email.text).toMatch(/^Kính gửi Lan Nguyễn,/);
     expect(email.text).toContain('Vị trí ứng tuyển: Backend');
     expect(email.text).toContain(`${timeLabel}: `);
-    expect(email.text).toContain('08:00');
+    expect(email.text).toContain('15:00');
+    expect(email.text).toContain('(GMT+7)');
     expect(email.text).toContain('Địa điểm hoặc liên kết phỏng vấn: Phòng 2');
     expect(email.text).toMatch(/Trân trọng,\nHệ thống Quản lý Tuyển dụng$/);
   });

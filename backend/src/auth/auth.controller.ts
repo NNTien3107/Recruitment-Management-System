@@ -79,17 +79,23 @@ export class AuthController {
     return cookies?.[REFRESH_COOKIE];
   }
 
-  private setRefreshCookie(res: Response, token: string) {
-    res.cookie(REFRESH_COOKIE, token, {
+  private getRefreshCookieOptions() {
+    return {
       httpOnly: true,
       secure: this.config.get('NODE_ENV') === 'production',
-      sameSite: 'strict',
+      sameSite: 'strict' as const,
       path: COOKIE_PATH,
+    };
+  }
+
+  private setRefreshCookie(res: Response, token: string) {
+    res.cookie(REFRESH_COOKIE, token, {
+      ...this.getRefreshCookieOptions(),
       maxAge: this.refreshTokens.ttlMs,
     });
   }
 
   private clearRefreshCookie(res: Response) {
-    res.clearCookie(REFRESH_COOKIE, { path: COOKIE_PATH });
+    res.clearCookie(REFRESH_COOKIE, this.getRefreshCookieOptions());
   }
 }

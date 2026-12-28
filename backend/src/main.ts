@@ -36,9 +36,12 @@ async function bootstrap() {
       },
     },
   });
-  app.use((req: Request, res: Response, next: NextFunction) =>
-    req.path.startsWith(DOCS_PATH) ? docsHelmet(req, res, next) : defaultHelmet(req, res, next),
-  );
+  // M2: Chỉ nới lỏng CSP cho đúng đường dẫn Swagger UI khi bật
+  const enableSwagger = config.get<string>('NODE_ENV') !== 'production';
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const isDocsPath = req.path === DOCS_PATH || req.path.startsWith(`${DOCS_PATH}/`);
+    return enableSwagger && isDocsPath ? docsHelmet(req, res, next) : defaultHelmet(req, res, next);
+  });
 
   app.enableCors({
     origin: config.getOrThrow<string[]>('CORS_ORIGINS'),
@@ -53,16 +56,18 @@ async function bootstrap() {
   // Mọi API nằm dưới /api, riêng /health giữ nguyên
   app.setGlobalPrefix('api', { exclude: ['health'] });
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('Recruitment Management System API')
-    .setDescription('Tài liệu API của hệ thống quản lý tuyển dụng')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, document, {
-    swaggerOptions: { persistAuthorization: true },
-  });
+  if (enableSwagger) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('Recruitment Management System API')
+      .setDescription('Tài liệu API của hệ thống quản lý tuyển dụng')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('api/docs', app, document, {
+      swaggerOptions: { persistAuthorization: true },
+    });
+  }
 
   await app.listen(config.get<number>('PORT', 3000));
 }

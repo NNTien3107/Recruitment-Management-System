@@ -58,7 +58,11 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
     const reasonLine = reason ? `\nLý do rút đơn: ${reason}` : '';
     return {
       subject: 'Ứng viên đã rút đơn ứng tuyển',
-      text: `Chào ${fullName},\n\nỨng viên ${candidateName} đã rút đơn ứng tuyển vị trí ${jobTitle}.${reasonLine}`,
+      text: [
+        greeting,
+        `Ứng viên ${candidateName} đã rút đơn ứng tuyển vị trí ${jobTitle}.${reasonLine}`,
+        signature,
+      ].join('\n\n'),
     };
   }
   if (event.type === 'JOB_AUTO_APPROVED') {
@@ -127,7 +131,7 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
   const time = new Intl.DateTimeFormat('vi-VN', {
     dateStyle: 'full',
     timeStyle: 'short',
-    timeZone: 'UTC',
+    timeZone: 'Asia/Ho_Chi_Minh',
   }).format(new Date(scheduledAt));
   const { subject, introduction, timeLabel, closing } = interviewCopy[event.type];
   return {
@@ -137,7 +141,7 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
       introduction,
       [
         `Vị trí ứng tuyển: ${jobTitle}`,
-        `${timeLabel}: ${time} (UTC)`,
+        `${timeLabel}: ${time} (GMT+7)`,
         `Địa điểm hoặc liên kết phỏng vấn: ${location}`,
       ].join('\n'),
       closing,

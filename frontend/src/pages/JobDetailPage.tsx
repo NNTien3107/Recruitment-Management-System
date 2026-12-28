@@ -47,6 +47,9 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
   const currentFeedback = applyFeedback?.jobId === jobId ? applyFeedback : null;
 
   useEffect(() => {
+    if (!jobId) {
+      return;
+    }
     let cancelled = false;
     const loadJob = async () => {
       setLoading(true);
@@ -68,6 +71,14 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
       cancelled = true;
     };
   }, [jobId]);
+
+  if (!jobId) {
+    return (
+      <div className="rms-container rms-page-section">
+        <div className="rms-alert rms-alert-error">Mã tin tuyển dụng không hợp lệ.</div>
+      </div>
+    );
+  }
 
   const handleApplyClick = () => {
     if (hasApplied) return;

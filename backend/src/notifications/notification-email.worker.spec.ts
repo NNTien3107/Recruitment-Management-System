@@ -59,7 +59,7 @@ describe(NotificationEmailWorker.name, () => {
     expect(send).toHaveBeenCalledWith(
       notification.user.email,
       'Thư mời phỏng vấn',
-      expect.stringMatching(/04:00.*\(UTC\)/),
+      expect.stringMatching(/11:00.*\(GMT\+7\)/),
     );
     expect(updateMany).toHaveBeenLastCalledWith({
       where: { id: notification.id, emailNextAttemptAt: new Date(now.getTime() + 300_000) },

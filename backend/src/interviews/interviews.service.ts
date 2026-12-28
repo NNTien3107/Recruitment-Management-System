@@ -112,6 +112,9 @@ export class InterviewsService {
       if (current.cancelledAt || isTerminalStatus(application.status)) {
         throw new ConflictException('Không thể đổi lịch đã hủy hoặc lịch của hồ sơ đã kết thúc');
       }
+      if (current.scheduledAt.getTime() <= Date.now()) {
+        throw new ConflictException('Không thể đổi lịch phỏng vấn đã diễn ra trong quá khứ');
+      }
       const scheduledAt = this.futureTime(dto.scheduledAt);
       if (
         current.scheduledAt.getTime() === scheduledAt.getTime() &&
@@ -138,6 +141,9 @@ export class InterviewsService {
       const application = await this.findOwnedApplication(tx, applicationId, recruiterId);
       const current = await this.findInterview(tx, applicationId, id);
       if (current.cancelledAt) return current;
+      if (current.scheduledAt.getTime() <= Date.now()) {
+        throw new ConflictException('Không thể hủy lịch phỏng vấn đã diễn ra trong quá khứ');
+      }
 
       const interview = await tx.interview.update({
         where: { id },
