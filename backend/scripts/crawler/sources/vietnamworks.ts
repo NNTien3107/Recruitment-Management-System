@@ -450,7 +450,10 @@ async function ingestVietnamWorksItemsWithDetails(
       name: cleanCompanyName,
       description: cleanCompanyDesc,
       website: extractWebsite(cleanCompanyDesc, item.companyUrl),
-      logoUrl: item.companyLogo?.trim() || null,
+      logoUrl:
+        item.companyLogo && /^https?:\/\//i.test(item.companyLogo.trim())
+          ? item.companyLogo.trim()
+          : null,
       address: address || null,
       industry,
       size: mapCompanySize(item),

@@ -190,8 +190,11 @@ export async function syncToDatabase(
       }
       jobsToUpdate.push({ id: matchedJobId, job: j });
     } else {
-      // Tin mới hoàn toàn -> thêm mới (90% APPROVED, 10% PENDING để test duyệt tin)
-      const initialStatus = i % 10 === 9 ? JobStatus.PENDING : JobStatus.APPROVED;
+      // Tin mới hoàn toàn -> thêm mới (trên non-production để 10% PENDING phục vụ test duyệt tin)
+      const initialStatus =
+        process.env.NODE_ENV !== 'production' && i % 10 === 9
+          ? JobStatus.PENDING
+          : JobStatus.APPROVED;
       newJobsBuffer.push({
         id: j.id,
         companyId,

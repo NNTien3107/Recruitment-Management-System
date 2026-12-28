@@ -161,9 +161,4 @@ export const applicationApi = {
       fallbackFilename || 'applicant-cv.pdf',
     );
   },
-
-  getApplicantCvDownloadUrl(applicationId: string): string {
-    const base = (api.defaults.baseURL ?? '/api').replace(/\/+$/, '');
-    return `${base}/recruiter/applications/${applicationId}/cv`;
-  },
 };

@@ -42,9 +42,7 @@ export class CvsService {
     tx: Prisma.TransactionClient,
     candidateId: string,
   ): Promise<void> {
-    if (typeof tx.$queryRaw === 'function') {
-      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${candidateId} FOR UPDATE`;
-    }
+    await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${candidateId} FOR UPDATE`;
   }
 
   private resolveCvName(providedName: string | undefined, fallbackOriginalName: string): string {

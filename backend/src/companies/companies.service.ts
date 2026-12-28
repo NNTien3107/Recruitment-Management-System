@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
@@ -22,6 +23,8 @@ const SAFE_LOGO_FILENAME = /^[0-9a-f-]+\.(png|jpg|webp|gif)$/i;
 
 @Injectable()
 export class CompaniesService {
+  private readonly logger = new Logger(CompaniesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storageService: StorageService,
@@ -176,7 +179,7 @@ export class CompaniesService {
   async update(id: string, dto: UpdateCompanyDto, currentUser?: AuthUser) {
     const company = await this.prisma.company.findUnique({
       where: { id },
-      select: { id: true, ownerId: true },
+      select: { id: true, ownerId: true, logoUrl: true },
     });
 
     if (!company) {
@@ -187,10 +190,33 @@ export class CompaniesService {
       throw new ForbiddenException('Bạn chỉ có quyền cập nhật thông tin công ty của chính mình');
     }
 
-    return this.prisma.company.update({
+    const updated = await this.prisma.company.update({
       where: { id },
       data: dto,
     });
+
+    // M15: Dọn file logo cũ nội bộ chỉ sau khi cập nhật DB thành công
+    if (
+      dto.logoUrl !== undefined &&
+      company.logoUrl &&
+      company.logoUrl !== updated.logoUrl &&
+      company.logoUrl.startsWith('/api/companies/logos/')
+    ) {
+      const oldFilename = decodeURIComponent(company.logoUrl.slice('/api/companies/logos/'.length));
+      if (SAFE_LOGO_FILENAME.test(oldFilename)) {
+        try {
+          await this.storageService.delete(`${COMPANY_LOGO_FOLDER}/${oldFilename}`);
+        } catch (error: unknown) {
+          this.logger.warn(
+            `Không thể xóa logo cũ (${oldFilename}): ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      }
+    }
+
+    return updated;
   }
 
   /**

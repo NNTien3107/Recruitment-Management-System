@@ -2,6 +2,7 @@ import axios from 'axios';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { cvApi } from '../../api/cvApi';
 import type { CvItem } from '../../api/cvApi';
+import { Modal } from '../../components/common/Modal';
 import { getErrorMessage } from '../../lib/errors';
 
 function resolveErrorText(err: unknown): string {
@@ -19,6 +20,8 @@ export const CvsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [confirmDeleteCv, setConfirmDeleteCv] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Upload Form states
@@ -125,16 +128,23 @@ export const CvsPage: React.FC = () => {
     }
   };
 
-  const handleDelete = async (id: string, name: string) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa "${name}"?`)) return;
+  const handleDelete = (id: string, name: string) => {
+    setConfirmDeleteCv({ id, name });
+  };
 
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteCv) return;
     try {
+      setDeleting(true);
       setMessage(null);
-      await cvApi.deleteCv(id);
+      await cvApi.deleteCv(confirmDeleteCv.id);
       setMessage({ type: 'success', text: 'Đã xóa CV thành công' });
+      setConfirmDeleteCv(null);
       await loadCvs();
     } catch (err: unknown) {
       setMessage({ type: 'error', text: `Không thể xóa CV: ${resolveErrorText(err)}` });
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -428,6 +438,52 @@ export const CvsPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {confirmDeleteCv && (
+        <Modal
+          isOpen
+          title="Xác nhận xóa CV"
+          onClose={() => {
+            if (!deleting) setConfirmDeleteCv(null);
+          }}
+        >
+          <p style={{ marginTop: 0, color: '#374151', fontSize: '14px' }}>
+            Bạn có chắc chắn muốn xóa CV <strong>&ldquo;{confirmDeleteCv.name}&rdquo;</strong>?
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: 20 }}>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setConfirmDeleteCv(null)}
+              style={{
+                padding: '8px 14px',
+                borderRadius: '6px',
+                border: '1px solid #d1d5db',
+                backgroundColor: '#fff',
+                cursor: 'pointer',
+              }}
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => void handleConfirmDelete()}
+              style={{
+                padding: '8px 14px',
+                borderRadius: '6px',
+                border: 'none',
+                backgroundColor: '#dc2626',
+                color: '#fff',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {deleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

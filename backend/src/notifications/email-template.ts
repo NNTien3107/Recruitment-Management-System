@@ -89,6 +89,18 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
       ].join('\n\n'),
     };
   }
+  if (event.type === 'JOB_REJECTED') {
+    const { jobTitle, reason } = event.payload;
+    return {
+      subject: 'Thông báo từ chối tin tuyển dụng',
+      text: [
+        greeting,
+        `Quản trị viên đã từ chối tin tuyển dụng “${jobTitle}”.\nLý do từ chối\n${reason.trim()}`,
+        'Quý công ty vui lòng rà soát, chỉnh sửa nội dung và gửi lại tin để được xét duyệt.',
+        signature,
+      ].join('\n\n'),
+    };
+  }
   if (event.type === 'JOB_TAKEN_DOWN') {
     const { jobTitle, reason } = event.payload;
     return {

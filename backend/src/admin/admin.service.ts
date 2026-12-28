@@ -398,17 +398,33 @@ export class AdminService {
           },
         });
 
-        if (wasTrusted && job.company?.ownerId) {
+        const ownerId = company?.ownerId ?? job.company?.ownerId;
+        const companyName = company?.name ?? job.company?.name ?? '';
+
+        if (ownerId) {
           await this.notifications.notify(
-            job.company.ownerId,
-            NotificationType.COMPANY_TRUST_REVOKED,
+            ownerId,
+            NotificationType.JOB_REJECTED,
             {
-              companyId: job.companyId,
-              companyName: job.company.name,
+              jobId: id,
+              jobTitle: job.title,
               reason: dto.reason,
             },
             tx,
           );
+
+          if (wasTrusted) {
+            await this.notifications.notify(
+              ownerId,
+              NotificationType.COMPANY_TRUST_REVOKED,
+              {
+                companyId: job.companyId,
+                companyName,
+                reason: dto.reason,
+              },
+              tx,
+            );
+          }
         }
 
         return { updated, wasTrusted };

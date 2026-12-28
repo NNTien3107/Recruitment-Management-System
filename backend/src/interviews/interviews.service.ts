@@ -87,9 +87,30 @@ export class InterviewsService {
       const application = await this.findOwnedApplication(tx, applicationId, recruiterId);
       if (
         application.status === ApplicationStatus.APPLIED ||
+        application.status === ApplicationStatus.OFFERED ||
         isTerminalStatus(application.status)
       ) {
-        throw new ConflictException('Chỉ đặt lịch cho hồ sơ đang được xem xét và chưa kết thúc');
+        throw new ConflictException(
+          'Chỉ đặt lịch cho hồ sơ đang được xem xét (REVIEWING/INTERVIEWING)',
+        );
+      }
+
+      const oneHourMs = 60 * 60 * 1000;
+      const conflicting = await tx.interview.findFirst({
+        where: {
+          applicationId,
+          cancelledAt: null,
+          scheduledAt: {
+            gt: new Date(scheduledAt.getTime() - oneHourMs),
+            lt: new Date(scheduledAt.getTime() + oneHourMs),
+          },
+        },
+        select: { id: true },
+      });
+      if (conflicting) {
+        throw new ConflictException(
+          'Hồ sơ này đã có lịch phỏng vấn khác trong vòng 60 phút quanh thời điểm đã chọn',
+        );
       }
 
       const interview = await tx.interview.create({

@@ -45,7 +45,9 @@ services:
       - /app/node_modules
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      target: development
     container_name: rms-frontend
     restart: unless-stopped
     environment:
