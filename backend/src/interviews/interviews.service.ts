@@ -91,7 +91,7 @@ export class InterviewsService {
         isTerminalStatus(application.status)
       ) {
         throw new ConflictException(
-          'Chỉ đặt lịch cho hồ sơ đang được xem xét (REVIEWING/INTERVIEWING)',
+          'Chỉ đặt lịch cho hồ sơ đang được xem xét (REVIEWING/INTERVIEW_SCHEDULED)',
         );
       }
 
