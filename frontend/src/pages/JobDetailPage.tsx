@@ -13,6 +13,7 @@ import {
   MapPinIcon,
 } from '../components/ui/Icons';
 import { AuthContext } from '../features/auth/auth-context';
+import { toSafeHttpUrl } from '../utils/url';
 import type { JobItem } from '../types/models';
 import { formatDate, formatSalary, JOB_LEVEL_LABELS, JOB_TYPE_LABELS } from '../utils/formatters';
 
@@ -350,11 +351,11 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
                     <dd>{company.address}</dd>
                   </div>
                 )}
-                {company.website && (
+                {company.website && toSafeHttpUrl(company.website) && (
                   <div className="rms-info-item">
                     <dt>Website:</dt>
                     <dd>
-                      <a href={company.website} target="_blank" rel="noreferrer">
+                      <a href={toSafeHttpUrl(company.website)!} target="_blank" rel="noreferrer">
                         {company.website}
                       </a>
                     </dd>

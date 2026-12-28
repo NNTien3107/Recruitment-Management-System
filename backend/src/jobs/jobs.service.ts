@@ -372,13 +372,16 @@ export class JobsService {
 
     let nextStatus: JobStatus | undefined;
     let approvedAt = job.approvedAt;
+    let approvalSource: { approvalSource: null } | undefined;
     const isTrustedApprovedEdit =
       job.status === JobStatus.APPROVED && isEditingImportant && Boolean(job.company.isTrusted);
 
     // BR-08 & BR-09: Công ty tin cậy sửa tin APPROVED giữ nguyên APPROVED; công ty thường quay về PENDING
+    // H1: Xóa approvalSource khi tin quay về PENDING để bản đã sửa chưa duyệt không bị tính là tin sạch nếu bị đóng.
     if (job.status === JobStatus.APPROVED && isEditingImportant && !job.company.isTrusted) {
       nextStatus = JobStatus.PENDING; // Tự động quay về PENDING chờ Admin duyệt lại
       approvedAt = null;
+      approvalSource = { approvalSource: null };
     }
 
     // M1: Cập nhật có điều kiện theo trạng thái đã đọc để chống ghi đè thao tác đồng thời
@@ -392,6 +395,7 @@ export class JobsService {
         ...dto,
         ...(nextStatus !== undefined && { status: nextStatus }),
         approvedAt,
+        ...approvalSource,
       },
     });
 

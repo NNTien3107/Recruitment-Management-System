@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -26,6 +27,8 @@ export const cvSelect = {
 
 @Injectable()
 export class CvsService {
+  private readonly logger = new Logger(CvsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storageService: StorageService,
@@ -231,57 +234,75 @@ export class CvsService {
   }
 
   async delete(id: string, candidateId: string) {
-    const cv = await this.prisma.cv.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        candidateId: true,
-        isDefault: true,
-        fileKey: true,
-      },
-    });
+    let deletedFileKey: string;
+    try {
+      deletedFileKey = await this.prisma.$transaction(async (tx) => {
+        await this.lockCandidateForCvMutation(tx, candidateId);
 
-    if (!cv) {
-      throw new NotFoundException('Không tìm thấy thông tin CV');
-    }
-
-    if (cv.candidateId !== candidateId) {
-      throw new ForbiddenException('Bạn không có quyền truy cập CV này');
-    }
-
-    const activeApplicationsCount = await this.prisma.application.count({
-      where: { cvId: id },
-    });
-
-    if (activeApplicationsCount > 0) {
-      throw new BadRequestException('Không thể xóa CV này vì đã được sử dụng trong đơn ứng tuyển');
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      await this.lockCandidateForCvMutation(tx, candidateId);
-
-      await tx.cv.delete({ where: { id } });
-
-      if (cv.isDefault) {
-        const nextDefaultCv = await tx.cv.findFirst({
-          where: { candidateId },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true },
+        const cv = await tx.cv.findUnique({
+          where: { id },
+          select: {
+            id: true,
+            candidateId: true,
+            isDefault: true,
+            fileKey: true,
+          },
         });
 
-        if (nextDefaultCv) {
-          await tx.cv.update({
-            where: { id: nextDefaultCv.id },
-            data: { isDefault: true },
-          });
+        if (!cv) {
+          throw new NotFoundException('Không tìm thấy thông tin CV');
         }
+
+        if (cv.candidateId !== candidateId) {
+          throw new ForbiddenException('Bạn không có quyền truy cập CV này');
+        }
+
+        const activeApplicationsCount = await tx.application.count({
+          where: { cvId: id },
+        });
+
+        if (activeApplicationsCount > 0) {
+          throw new BadRequestException(
+            'Không thể xóa CV này vì đã được sử dụng trong đơn ứng tuyển',
+          );
+        }
+
+        await tx.cv.delete({ where: { id } });
+
+        if (cv.isDefault) {
+          const nextDefaultCv = await tx.cv.findFirst({
+            where: { candidateId },
+            orderBy: { createdAt: 'desc' },
+            select: { id: true },
+          });
+
+          if (nextDefaultCv) {
+            await tx.cv.update({
+              where: { id: nextDefaultCv.id },
+              data: { isDefault: true },
+            });
+          }
+        }
+
+        return cv.fileKey;
+      });
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+        throw new BadRequestException(
+          'Không thể xóa CV này vì đã được sử dụng trong đơn ứng tuyển',
+        );
       }
-    });
+      throw error;
+    }
 
     try {
-      await this.storageService.delete(cv.fileKey);
-    } catch {
-      // Bản ghi đã xóa; lỗi xóa file vật lý cần được xử lý riêng.
+      await this.storageService.delete(deletedFileKey);
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Không thể xóa file CV vật lý (${deletedFileKey}): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
     }
 
     return { message: 'Đã xóa CV thành công' };

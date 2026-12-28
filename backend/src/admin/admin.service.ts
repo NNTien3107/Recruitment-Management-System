@@ -430,14 +430,26 @@ export class AdminService {
   ) {
     const now = new Date();
 
-    const updatedJob = await tx.job.update({
-      where: { id: job.id, deletedAt: null },
+    const updatedJobCount = await tx.job.updateMany({
+      where: {
+        id: job.id,
+        deletedAt: null,
+        status: { in: [JobStatus.APPROVED, JobStatus.PENDING] },
+      },
       data: {
         status: JobStatus.REJECTED,
         rejectReason: reason,
         approvedAt: null,
         hiddenByReportsAt: null,
       },
+    });
+
+    if (updatedJobCount.count === 0) {
+      throw new ConflictException('Trạng thái tin tuyển dụng đã thay đổi. Vui lòng tải lại.');
+    }
+
+    const updatedJob = await tx.job.findUniqueOrThrow({
+      where: { id: job.id },
       include: {
         company: {
           select: {
@@ -458,6 +470,11 @@ export class AdminService {
       },
     });
 
+    const company = await tx.company.findUnique({
+      where: { id: job.companyId },
+      select: { name: true, ownerId: true, isTrusted: true },
+    });
+
     await tx.company.update({
       where: { id: job.companyId },
       data: {
@@ -466,9 +483,13 @@ export class AdminService {
       },
     });
 
-    if (job.company?.ownerId) {
+    const ownerId = company?.ownerId ?? job.company?.ownerId;
+    const companyName = company?.name ?? job.company?.name ?? '';
+    const wasTrusted = Boolean(company?.isTrusted ?? job.company?.isTrusted);
+
+    if (ownerId) {
       await this.notifications.notify(
-        job.company.ownerId,
+        ownerId,
         NotificationType.JOB_TAKEN_DOWN,
         {
           jobId: job.id,
@@ -478,13 +499,13 @@ export class AdminService {
         tx,
       );
 
-      if (job.company.isTrusted) {
+      if (wasTrusted) {
         await this.notifications.notify(
-          job.company.ownerId,
+          ownerId,
           NotificationType.COMPANY_TRUST_REVOKED,
           {
             companyId: job.companyId,
-            companyName: job.company.name,
+            companyName,
             reason,
           },
           tx,
@@ -511,9 +532,14 @@ export class AdminService {
 
     const wasTrusted = Boolean(job.company?.isTrusted);
 
-    const updatedJob = await this.prisma.$transaction((tx) =>
-      this.executeTakedownInTransaction(tx, job, dto.reason, adminId),
-    );
+    const updatedJob = await this.prisma
+      .$transaction((tx) => this.executeTakedownInTransaction(tx, job, dto.reason, adminId))
+      .catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+          throw new ConflictException('Trạng thái tin tuyển dụng đã thay đổi. Vui lòng tải lại.');
+        }
+        throw error;
+      });
 
     await this.audit.log({
       action: AuditAction.JOB_TAKEN_DOWN,

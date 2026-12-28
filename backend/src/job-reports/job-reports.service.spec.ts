@@ -26,6 +26,8 @@ describe('JobReportsService', () => {
       updateMany: jest.fn(),
     },
     job: {
+      findFirst: jest.fn(),
+      findUnique: jest.fn(),
       updateMany: jest.fn(),
       update: jest.fn(),
     },
@@ -323,8 +325,9 @@ describe('JobReportsService', () => {
 
   describe('resolve (Admin xử lý báo cáo)', () => {
     it('TAKEDOWN gọi executeTakedownInTransaction và ghi audit log', async () => {
-      mockPrisma.job.findFirst.mockResolvedValue(baseApprovedJob);
-      mockPrisma.jobReport.count.mockResolvedValue(3);
+      mockTx.$queryRaw.mockResolvedValue([{ id: 'job-1' }]);
+      mockTx.job.findFirst.mockResolvedValue(baseApprovedJob);
+      mockTx.jobReport.count.mockResolvedValue(3);
       mockAdminService.executeTakedownInTransaction.mockResolvedValue({
         id: 'job-1',
         status: JobStatus.REJECTED,
@@ -367,10 +370,12 @@ describe('JobReportsService', () => {
         hiddenByReportsAt: new Date(),
         company: { ...baseApprovedJob.company, isTrusted: false },
       };
-      mockPrisma.job.findFirst.mockResolvedValue(hiddenJob);
-      mockPrisma.jobReport.count.mockResolvedValue(3);
+      mockTx.$queryRaw.mockResolvedValue([{ id: 'job-1' }]);
+      mockTx.job.findFirst.mockResolvedValue(hiddenJob);
+      mockTx.jobReport.count.mockResolvedValue(3);
       mockTx.jobReport.updateMany.mockResolvedValue({ count: 3 });
-      mockTx.job.update.mockResolvedValue({
+      mockTx.job.updateMany.mockResolvedValue({ count: 1 });
+      mockTx.job.findUnique.mockResolvedValue({
         id: 'job-1',
         status: JobStatus.APPROVED,
         approvedAt: new Date(),
@@ -393,18 +398,17 @@ describe('JobReportsService', () => {
           resolvedAt: expect.any(Date) as Date,
         },
       });
-      expect(mockTx.job.update).toHaveBeenCalledWith({
-        where: { id: 'job-1', deletedAt: null },
+      expect(mockTx.job.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'job-1',
+          deletedAt: null,
+          status: JobStatus.PENDING,
+          hiddenByReportsAt: { not: null },
+        },
         data: {
           status: JobStatus.APPROVED,
           approvedAt: expect.any(Date) as Date,
           hiddenByReportsAt: null,
-        },
-        select: {
-          id: true,
-          status: true,
-          approvedAt: true,
-          hiddenByReportsAt: true,
         },
       });
       expect(mockTrustService.evaluate).toHaveBeenCalledWith('company-1', mockTx);
@@ -423,8 +427,9 @@ describe('JobReportsService', () => {
     });
 
     it('DISMISS trên tin đang APPROVED (chưa bị tự ẩn) chỉ đóng báo cáo', async () => {
-      mockPrisma.job.findFirst.mockResolvedValue(baseApprovedJob);
-      mockPrisma.jobReport.count.mockResolvedValue(1);
+      mockTx.$queryRaw.mockResolvedValue([{ id: 'job-1' }]);
+      mockTx.job.findFirst.mockResolvedValue(baseApprovedJob);
+      mockTx.jobReport.count.mockResolvedValue(1);
       mockTx.jobReport.updateMany.mockResolvedValue({ count: 1 });
 
       const result = await service.resolve(
@@ -434,13 +439,14 @@ describe('JobReportsService', () => {
       );
 
       expect(result.action).toBe(ResolveReportAction.DISMISS);
-      expect(mockTx.job.update).not.toHaveBeenCalled();
+      expect(mockTx.job.updateMany).not.toHaveBeenCalled();
       expect(mockTrustService.evaluate).not.toHaveBeenCalled();
     });
 
     it('từ chối xử lý khi tin không có báo cáo OPEN nào', async () => {
-      mockPrisma.job.findFirst.mockResolvedValue(baseApprovedJob);
-      mockPrisma.jobReport.count.mockResolvedValue(0);
+      mockTx.$queryRaw.mockResolvedValue([{ id: 'job-1' }]);
+      mockTx.job.findFirst.mockResolvedValue(baseApprovedJob);
+      mockTx.jobReport.count.mockResolvedValue(0);
 
       await expect(
         service.resolve('job-1', { action: ResolveReportAction.DISMISS }, 'admin-1'),

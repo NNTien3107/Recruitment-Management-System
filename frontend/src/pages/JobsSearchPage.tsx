@@ -19,6 +19,7 @@ import {
   SlidersIcon,
   XIcon,
 } from '../components/ui/Icons';
+import { toSafeHttpUrl } from '../utils/url';
 import { AuthContext } from '../features/auth/auth-context';
 import type {
   JobItem,
@@ -1023,10 +1024,10 @@ export function JobsSearchPage() {
                       </AppLink>
                     </div>
 
-                    {selectedJob.company.website && (
+                    {selectedJob.company.website && toSafeHttpUrl(selectedJob.company.website) && (
                       <div className="mt-3 border-t border-slate-100 pt-3">
                         <a
-                          href={selectedJob.company.website}
+                          href={toSafeHttpUrl(selectedJob.company.website)!}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950"

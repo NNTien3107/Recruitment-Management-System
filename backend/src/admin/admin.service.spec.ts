@@ -38,7 +38,9 @@ describe('AdminService', () => {
       findMany: jest.fn(),
       count: jest.fn(),
       findFirst: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
     company: {
       findMany: jest.fn(),
@@ -451,10 +453,16 @@ describe('AdminService', () => {
       prisma.$transaction.mockImplementation(
         async (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
       );
-      prisma.job.update.mockResolvedValue({
+      prisma.job.updateMany.mockResolvedValue({ count: 1 });
+      prisma.job.findUniqueOrThrow.mockResolvedValue({
         id: 'job-1',
         status: JobStatus.REJECTED,
         rejectReason: takedownDto.reason,
+      });
+      prisma.company.findUnique.mockResolvedValue({
+        name: 'Acme',
+        ownerId: 'rec-1',
+        isTrusted: true,
       });
 
       const result = await service.takedownJob('job-1', takedownDto, 'admin-1');
