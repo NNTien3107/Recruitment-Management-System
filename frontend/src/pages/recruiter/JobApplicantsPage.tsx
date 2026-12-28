@@ -1,5 +1,5 @@
 import axios from 'axios';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useInRouterContext, useSearchParams } from 'react-router-dom';
 import { applicationApi } from '../../api/applicationApi';
 import type { ApplicationItem, ApplicationStatus } from '../../api/applicationApi';
@@ -153,7 +153,10 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
     };
   }, [keyword, appliedKeyword]);
 
+  const latestRequestRef = useRef(0);
+
   const loadApplicants = useCallback(async () => {
+    const requestId = ++latestRequestRef.current;
     if (!jobId) {
       setApplicants([]);
       setMeta({ page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 0 });
@@ -169,6 +172,8 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
         keyword: appliedKeyword || undefined,
       });
 
+      if (requestId !== latestRequestRef.current) return;
+
       if (res.meta.totalPages > 0 && page > res.meta.totalPages) {
         setPage(res.meta.totalPages);
         return;
@@ -177,6 +182,7 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
       setApplicants(res.data);
       setMeta(res.meta);
     } catch (err: unknown) {
+      if (requestId !== latestRequestRef.current) return;
       setMessage({
         type: 'error',
         text: `Không thể tải danh sách ứng viên: ${resolveErrorText(err)}`,
@@ -184,7 +190,9 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
       setApplicants([]);
       setMeta({ page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 0 });
     } finally {
-      setLoading(false);
+      if (requestId === latestRequestRef.current) {
+        setLoading(false);
+      }
     }
   }, [jobId, page, statusFilter, appliedKeyword]);
 
@@ -223,8 +231,11 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
     try {
       const detail = await applicationApi.getRecruiterApplicationDetail(app.id);
       setSelectedApp(detail);
-    } catch {
-      // Giữ thông tin hiện có từ danh sách nếu gọi chi tiết gặp lỗi tạm thời
+    } catch (err: unknown) {
+      setMessage({
+        type: 'error',
+        text: `Không thể tải chi tiết mới nhất của hồ sơ ứng viên: ${resolveErrorText(err)}`,
+      });
     }
   };
 
@@ -593,7 +604,7 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
                     {app.candidate?.candidateProfile?.title || 'Chưa cập nhật'}
                   </td>
                   <td style={{ padding: '16px 20px', color: '#6b7280' }}>
-                    {new Date(app.createdAt).toLocaleDateString()}
+                    {new Date(app.createdAt).toLocaleDateString('vi-VN')}
                   </td>
                   <td style={{ padding: '16px 20px' }}>
                     <button
@@ -941,7 +952,7 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <StatusBadge status={h.toStatus} />
                     <span style={{ fontSize: '12px', color: '#6b7280' }}>
-                      {new Date(h.createdAt).toLocaleString()}
+                      {new Date(h.createdAt).toLocaleString('vi-VN')}
                     </span>
                   </div>
                   {h.note && (

@@ -26,7 +26,13 @@ export async function syncToDatabase(
     await prisma.company.deleteMany({ where: { jobs: { none: {} } } });
   }
 
-  const passwordHash = await argon2.hash('Password123!');
+  const defaultPassword = process.env.CRAWL_DEFAULT_PASSWORD;
+  if (process.env.NODE_ENV === 'production' && (!defaultPassword || defaultPassword.length < 12)) {
+    throw new Error(
+      'Không cho phép dùng mật khẩu mặc định trên production. Hãy cấu hình CRAWL_DEFAULT_PASSWORD (>= 12 ký tự).',
+    );
+  }
+  const passwordHash = await argon2.hash(defaultPassword || 'Password123!');
 
   // Đảm bảo tài khoản Admin và Candidate mặc định luôn tồn tại
   await prisma.user.upsert({
@@ -133,8 +139,12 @@ export async function syncToDatabase(
   // Tầng 3: Khử trùng lặp Tin tuyển dụng trong Database (theo deterministic UUID hoặc cặp (companyId, title))
   console.log('💼 Đang đồng bộ danh sách Tin tuyển dụng IT vào Database...');
   const existingJobs = await prisma.job.findMany({
-    select: { id: true, companyId: true, title: true },
+    where: { deletedAt: null },
+    select: { id: true, companyId: true, title: true, status: true },
   });
+  const existingJobStatusById = new Map<string, JobStatus>(
+    existingJobs.map((j) => [j.id, j.status]),
+  );
   const dbJobById = new Set<string>(existingJobs.map((j) => j.id));
   const dbJobByCompanyAndTitle = new Map<string, string>(
     existingJobs.map((j) => [`${j.companyId}::${j.title.trim().toLowerCase()}`, j.id]),
@@ -174,6 +184,10 @@ export async function syncToDatabase(
     const matchedJobId = dbJobById.has(j.id) ? j.id : dbJobByCompanyAndTitle.get(compositeKey);
 
     if (matchedJobId) {
+      const existingStatus = existingJobStatusById.get(matchedJobId);
+      if (existingStatus === JobStatus.CLOSED || existingStatus === JobStatus.REJECTED) {
+        continue;
+      }
       jobsToUpdate.push({ id: matchedJobId, job: j });
     } else {
       // Tin mới hoàn toàn -> thêm mới (90% APPROVED, 10% PENDING để test duyệt tin)
@@ -213,11 +227,11 @@ export async function syncToDatabase(
     createdJobsCount += res.count;
   }
 
-  // Cập nhật tin đã tồn tại theo từng lô song song 20 bản ghi
+  // Cập nhật tin đã tồn tại theo từng lô song song 20 bản ghi (cô lập lỗi từng tin)
   const UPDATE_CONCURRENCY = 20;
   for (let i = 0; i < jobsToUpdate.length; i += UPDATE_CONCURRENCY) {
     const chunk = jobsToUpdate.slice(i, i + UPDATE_CONCURRENCY);
-    await Promise.all(
+    const results = await Promise.allSettled(
       chunk.map(({ id, job: j }) =>
         prisma.job.update({
           where: { id },
@@ -236,7 +250,18 @@ export async function syncToDatabase(
         }),
       ),
     );
-    updatedJobsCount += chunk.length;
+    for (let idx = 0; idx < results.length; idx++) {
+      const outcome = results[idx];
+      if (outcome.status === 'fulfilled') {
+        updatedJobsCount++;
+      } else {
+        console.warn(
+          `  ⚠ Bỏ qua cập nhật tin ${chunk[idx].id}: ${
+            outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)
+          }`,
+        );
+      }
+    }
   }
 
   const [totalCompanies, totalJobs] = await Promise.all([

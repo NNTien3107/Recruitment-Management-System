@@ -51,7 +51,7 @@ export class AdminService {
     const [userCount, jobCount, applicationCount] = await this.prisma.$transaction([
       this.prisma.user.count(),
       this.prisma.job.count({ where: { deletedAt: null } }),
-      this.prisma.application.count(),
+      this.prisma.application.count({ where: { job: { deletedAt: null } } }),
     ]);
 
     return { userCount, jobCount, applicationCount };
@@ -108,7 +108,7 @@ export class AdminService {
   /**
    * Khóa tài khoản người dùng và thu hồi toàn bộ refresh token (UC22, FR-32, BR-06)
    */
-  async lockUser(id: string) {
+  async lockUser(id: string, actorId?: string) {
     const user = await this.findUserById(id);
 
     if (user.role === Role.ADMIN) {
@@ -120,34 +120,64 @@ export class AdminService {
     }
 
     // BR-06 & H2: Khóa tài khoản và thu hồi mọi refresh token trong cùng một transaction
-    return this.prisma.$transaction(async (tx) => {
-      const updatedUser = await tx.user.update({
-        where: { id },
+    const updatedUser = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.updateMany({
+        where: { id, isLocked: false, role: { not: Role.ADMIN } },
         data: { isLocked: true },
-        select: adminUserSelect,
       });
+      if (updated.count === 0) {
+        throw new ConflictException('Trạng thái tài khoản đã thay đổi. Vui lòng tải lại.');
+      }
 
       await this.authService.revokeAllUserTokens(id, tx);
 
-      return updatedUser;
+      return tx.user.findUniqueOrThrow({
+        where: { id },
+        select: adminUserSelect,
+      });
     });
+
+    await this.audit.log({
+      action: AuditAction.USER_LOCKED,
+      actorId,
+      entityType: AuditEntity.USER,
+      entityId: id,
+    });
+
+    return updatedUser;
   }
 
   /**
    * Mở khóa tài khoản người dùng (UC22, FR-32)
    */
-  async unlockUser(id: string) {
+  async unlockUser(id: string, actorId?: string) {
     const user = await this.findUserById(id);
 
     if (!user.isLocked) {
       throw new BadRequestException('Tài khoản này đang hoạt động, không ở trạng thái bị khóa');
     }
 
-    return this.prisma.user.update({
-      where: { id },
+    const updated = await this.prisma.user.updateMany({
+      where: { id, isLocked: true },
       data: { isLocked: false },
+    });
+    if (updated.count === 0) {
+      throw new ConflictException('Trạng thái tài khoản đã thay đổi. Vui lòng tải lại.');
+    }
+
+    const updatedUser = await this.prisma.user.findUniqueOrThrow({
+      where: { id },
       select: adminUserSelect,
     });
+
+    await this.audit.log({
+      action: AuditAction.USER_UNLOCKED,
+      actorId,
+      entityType: AuditEntity.USER,
+      entityId: id,
+    });
+
+    return updatedUser;
   }
 
   /**
@@ -250,7 +280,7 @@ export class AdminService {
    * Chỉ cho phép duyệt tin đang ở trạng thái PENDING.
    * Đặt approvalSource = ADMIN và gọi TrustService.evaluate trong cùng transaction.
    */
-  async approveJob(id: string) {
+  async approveJob(id: string, actorId?: string) {
     const job = await this.findJobById(id);
 
     if (job.status !== JobStatus.PENDING) {
@@ -288,6 +318,7 @@ export class AdminService {
 
       await this.audit.log({
         action: AuditAction.JOB_APPROVED,
+        actorId,
         entityType: AuditEntity.JOB,
         entityId: id,
         metadata: {
@@ -299,6 +330,7 @@ export class AdminService {
       if (trustResult.granted) {
         await this.audit.log({
           action: AuditAction.COMPANY_TRUST_GRANTED,
+          actorId,
           entityType: AuditEntity.COMPANY,
           entityId: job.companyId,
           metadata: {
@@ -322,7 +354,7 @@ export class AdminService {
    * Chỉ cho phép từ chối tin đang ở trạng thái PENDING.
    * Tăng violationCount + 1 và thu hồi trạng thái tin cậy của công ty.
    */
-  async rejectJob(id: string, dto: RejectJobDto) {
+  async rejectJob(id: string, dto: RejectJobDto, actorId?: string) {
     const job = await this.findJobById(id);
 
     if (job.status !== JobStatus.PENDING) {
@@ -331,10 +363,14 @@ export class AdminService {
       );
     }
 
-    const wasTrusted = Boolean(job.company?.isTrusted);
-
     try {
-      const updatedJob = await this.prisma.$transaction(async (tx) => {
+      const txResult = await this.prisma.$transaction(async (tx) => {
+        const company = await tx.company.findUnique({
+          where: { id: job.companyId },
+          select: { name: true, ownerId: true, isTrusted: true },
+        });
+        const wasTrusted = Boolean(company?.isTrusted ?? job.company?.isTrusted);
+
         const updated = await tx.job.update({
           where: { id, status: JobStatus.PENDING, deletedAt: null },
           data: {
@@ -375,11 +411,12 @@ export class AdminService {
           );
         }
 
-        return updated;
+        return { updated, wasTrusted };
       });
 
       await this.audit.log({
         action: AuditAction.JOB_REJECTED,
+        actorId,
         entityType: AuditEntity.JOB,
         entityId: id,
         metadata: {
@@ -388,9 +425,10 @@ export class AdminService {
         },
       });
 
-      if (wasTrusted) {
+      if (txResult.wasTrusted) {
         await this.audit.log({
           action: AuditAction.COMPANY_TRUST_REVOKED,
+          actorId,
           entityType: AuditEntity.COMPANY,
           entityId: job.companyId,
           metadata: {
@@ -400,7 +438,7 @@ export class AdminService {
         });
       }
 
-      return updatedJob;
+      return txResult.updated;
     } catch (error: unknown) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
         throw new ConflictException('Trạng thái tin tuyển dụng đã thay đổi. Vui lòng tải lại.');
@@ -430,14 +468,26 @@ export class AdminService {
   ) {
     const now = new Date();
 
-    const updatedJob = await tx.job.update({
-      where: { id: job.id, deletedAt: null },
+    const updatedJobCount = await tx.job.updateMany({
+      where: {
+        id: job.id,
+        deletedAt: null,
+        status: { in: [JobStatus.APPROVED, JobStatus.PENDING] },
+      },
       data: {
         status: JobStatus.REJECTED,
         rejectReason: reason,
         approvedAt: null,
         hiddenByReportsAt: null,
       },
+    });
+
+    if (updatedJobCount.count === 0) {
+      throw new ConflictException('Trạng thái tin tuyển dụng đã thay đổi. Vui lòng tải lại.');
+    }
+
+    const updatedJob = await tx.job.findUniqueOrThrow({
+      where: { id: job.id },
       include: {
         company: {
           select: {
@@ -458,6 +508,11 @@ export class AdminService {
       },
     });
 
+    const company = await tx.company.findUnique({
+      where: { id: job.companyId },
+      select: { name: true, ownerId: true, isTrusted: true },
+    });
+
     await tx.company.update({
       where: { id: job.companyId },
       data: {
@@ -466,9 +521,13 @@ export class AdminService {
       },
     });
 
-    if (job.company?.ownerId) {
+    const ownerId = company?.ownerId ?? job.company?.ownerId;
+    const companyName = company?.name ?? job.company?.name ?? '';
+    const wasTrusted = Boolean(company?.isTrusted ?? job.company?.isTrusted);
+
+    if (ownerId) {
       await this.notifications.notify(
-        job.company.ownerId,
+        ownerId,
         NotificationType.JOB_TAKEN_DOWN,
         {
           jobId: job.id,
@@ -478,13 +537,13 @@ export class AdminService {
         tx,
       );
 
-      if (job.company.isTrusted) {
+      if (wasTrusted) {
         await this.notifications.notify(
-          job.company.ownerId,
+          ownerId,
           NotificationType.COMPANY_TRUST_REVOKED,
           {
             companyId: job.companyId,
-            companyName: job.company.name,
+            companyName,
             reason,
           },
           tx,
@@ -511,9 +570,14 @@ export class AdminService {
 
     const wasTrusted = Boolean(job.company?.isTrusted);
 
-    const updatedJob = await this.prisma.$transaction((tx) =>
-      this.executeTakedownInTransaction(tx, job, dto.reason, adminId),
-    );
+    const updatedJob = await this.prisma
+      .$transaction((tx) => this.executeTakedownInTransaction(tx, job, dto.reason, adminId))
+      .catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+          throw new ConflictException('Trạng thái tin tuyển dụng đã thay đổi. Vui lòng tải lại.');
+        }
+        throw error;
+      });
 
     await this.audit.log({
       action: AuditAction.JOB_TAKEN_DOWN,
@@ -603,7 +667,7 @@ export class AdminService {
    * Bật trạng thái Công ty tin cậy bằng tay (UC29)
    * Đặt isTrusted = true, trustLocked = false, trustedAt = now.
    */
-  async trustCompany(id: string) {
+  async trustCompany(id: string, actorId?: string) {
     const company = await this.prisma.company.findUnique({
       where: { id },
       include: {
@@ -648,6 +712,7 @@ export class AdminService {
 
     await this.audit.log({
       action: AuditAction.COMPANY_TRUST_GRANTED,
+      actorId,
       entityType: AuditEntity.COMPANY,
       entityId: id,
       metadata: {
@@ -665,7 +730,7 @@ export class AdminService {
    * Tắt trạng thái Công ty tin cậy bằng tay (UC29)
    * Đặt isTrusted = false, trustLocked = true (hệ thống không tự bật lại).
    */
-  async untrustCompany(id: string) {
+  async untrustCompany(id: string, actorId?: string) {
     const company = await this.prisma.company.findUnique({
       where: { id },
       include: {
@@ -709,6 +774,7 @@ export class AdminService {
 
     await this.audit.log({
       action: AuditAction.COMPANY_TRUST_REVOKED,
+      actorId,
       entityType: AuditEntity.COMPANY,
       entityId: id,
       metadata: {

@@ -30,16 +30,27 @@ export function buildQueryString(
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const method = (options.method ?? 'GET').toUpperCase();
-  const data: unknown =
-    typeof options.body === 'string' && options.body.length > 0
-      ? (JSON.parse(options.body) as unknown)
-      : options.body;
+  let data: unknown = options.body;
+  if (typeof options.body === 'string' && options.body.length > 0) {
+    try {
+      data = JSON.parse(options.body) as unknown;
+    } catch {
+      data = options.body;
+    }
+  }
+
+  let headers: Record<string, string> | undefined;
+  if (options.headers) {
+    headers = Object.fromEntries(new Headers(options.headers).entries());
+  }
 
   try {
     const response = await api.request<T>({
       url: normalizedPath,
       method,
       data,
+      headers,
+      signal: options.signal ?? undefined,
     });
     return response.data;
   } catch (error: unknown) {

@@ -1,10 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUrl,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -126,6 +128,7 @@ export class UpdateCandidateProfileDto {
   @IsOptional()
   @Transform(trimString)
   @IsString()
+  @MaxLength(2000)
   bio?: string;
 
   @ApiPropertyOptional({
@@ -135,7 +138,9 @@ export class UpdateCandidateProfileDto {
   })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(50)
   @IsString({ each: true })
+  @MaxLength(50, { each: true })
   skills?: string[];
 
   @ApiPropertyOptional({
@@ -144,6 +149,7 @@ export class UpdateCandidateProfileDto {
   })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(30)
   @ValidateNested({ each: true })
   @Type(() => ExperienceItemDto)
   experience?: ExperienceItemDto[];
@@ -154,6 +160,7 @@ export class UpdateCandidateProfileDto {
   })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => EducationItemDto)
   education?: EducationItemDto[];
@@ -164,6 +171,10 @@ export class UpdateCandidateProfileDto {
   })
   @IsOptional()
   @Transform(trimString)
-  @IsString()
+  @IsUrl(
+    { require_protocol: true, protocols: ['http', 'https'] },
+    { message: 'Ảnh đại diện phải là URL http:// hoặc https:// hợp lệ' },
+  )
+  @MaxLength(500)
   avatarUrl?: string;
 }

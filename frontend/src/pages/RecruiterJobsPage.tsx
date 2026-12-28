@@ -257,9 +257,27 @@ export function RecruiterJobsPage() {
     const minVal = form.salaryMin.trim() !== '' ? Number(form.salaryMin) : undefined;
     const maxVal = form.salaryMax.trim() !== '' ? Number(form.salaryMax) : undefined;
 
+    if (minVal !== undefined && (!Number.isInteger(minVal) || minVal < 0)) {
+      setErrorMsg('Mức lương tối thiểu phải là số nguyên không âm.');
+      return;
+    }
+
+    if (maxVal !== undefined && (!Number.isInteger(maxVal) || maxVal < 0)) {
+      setErrorMsg('Mức lương tối đa phải là số nguyên không âm.');
+      return;
+    }
+
     if (minVal !== undefined && maxVal !== undefined && minVal > maxVal) {
       setErrorMsg('Mức lương tối thiểu không được lớn hơn mức lương tối đa.');
       return;
+    }
+
+    if (form.deadline.trim() !== '') {
+      const parsedDeadline = new Date(`${form.deadline.trim()}T23:59:59`);
+      if (Number.isNaN(parsedDeadline.getTime()) || parsedDeadline.getTime() < Date.now()) {
+        setErrorMsg('Hạn nộp hồ sơ phải là một ngày trong tương lai.');
+        return;
+      }
     }
 
     const basePayload: Omit<CreateJobPayload, 'recruiterId'> = {
@@ -940,7 +958,7 @@ export function RecruiterJobsPage() {
                               ✏️ Sửa
                             </button>
 
-                            {job.status !== 'CLOSED' && (
+                            {job.status === 'APPROVED' && (
                               <button
                                 type="button"
                                 className="rms-btn rms-btn-outline rms-btn-sm"

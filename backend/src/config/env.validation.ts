@@ -3,11 +3,11 @@ import { z } from 'zod';
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-    PORT: z.coerce.number().default(3000),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     DATABASE_URL: z.string().min(1),
     JWT_ACCESS_SECRET: z.string().min(32),
-    JWT_ACCESS_EXPIRES_IN_SECONDS: z.coerce.number().default(900), // 15 phút
-    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().default(7),
+    JWT_ACCESS_EXPIRES_IN_SECONDS: z.coerce.number().int().min(1).default(900), // 15 phút
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).default(7),
     CORS_ORIGINS: z
       .string()
       .default('http://localhost:5173')

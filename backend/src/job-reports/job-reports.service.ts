@@ -10,6 +10,7 @@ import { AdminService } from '../admin/admin.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { AuditService } from '../audit/audit.service';
 import { buildPaginated } from '../common/utils/pagination';
+import { isVietnamDeadlineActive } from '../common/utils/vietnam-date';
 import { TrustService } from '../companies/trust.service';
 import type { Env } from '../config/env.validation';
 import { NotificationService } from '../notifications/notifications.service';
@@ -70,7 +71,7 @@ export class JobReportsService {
       throw new BadRequestException('Chỉ có thể báo cáo tin tuyển dụng đang hiển thị công khai');
     }
 
-    if (job.deadline && job.deadline.getTime() < Date.now()) {
+    if (!isVietnamDeadlineActive(job.deadline)) {
       throw new BadRequestException('Tin tuyển dụng đã hết hạn, không thể báo cáo');
     }
 
@@ -304,54 +305,75 @@ export class JobReportsService {
    *   và đánh giá lại độ tin cậy của công ty qua TrustService.evaluate.
    */
   async resolve(jobId: string, dto: ResolveJobReportsDto, adminId: string) {
-    const job = await this.prisma.job.findFirst({
-      where: { id: jobId, deletedAt: null },
-      select: {
-        id: true,
-        title: true,
-        status: true,
-        hiddenByReportsAt: true,
-        companyId: true,
-        company: {
-          select: {
-            id: true,
-            name: true,
-            ownerId: true,
-            isTrusted: true,
-          },
-        },
-      },
-    });
-
-    if (!job) {
-      throw new NotFoundException('Không tìm thấy tin tuyển dụng');
-    }
-
-    const openCount = await this.prisma.jobReport.count({
-      where: { jobId, status: ReportStatus.OPEN },
-    });
-
-    if (openCount === 0) {
-      throw new BadRequestException('Tin tuyển dụng này không có báo cáo nào đang chờ xử lý');
-    }
-
     if (dto.action === ResolveReportAction.TAKEDOWN) {
-      if (job.status !== JobStatus.APPROVED && job.status !== JobStatus.PENDING) {
-        throw new BadRequestException(
-          `Chỉ có thể gỡ tin đang ở trạng thái APPROVED hoặc PENDING (trạng thái hiện tại: ${job.status})`,
-        );
-      }
-
       const reason = dto.reason?.trim();
       if (!reason || reason.length < 5) {
         throw new BadRequestException('Vui lòng nhập lý do gỡ tin từ 5 đến 500 ký tự');
       }
 
-      const wasTrusted = Boolean(job.company?.isTrusted);
+      const txData = await this.prisma
+        .$transaction(async (tx) => {
+          const [lockedJob] = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT "id" FROM "jobs" WHERE "id" = ${jobId} AND "deletedAt" IS NULL FOR UPDATE
+          `;
 
-      const updatedJob = await this.prisma.$transaction((tx) =>
-        this.adminService.executeTakedownInTransaction(tx, job, reason, adminId),
-      );
+          if (!lockedJob) {
+            throw new NotFoundException('Không tìm thấy tin tuyển dụng');
+          }
+
+          const job = await tx.job.findFirst({
+            where: { id: jobId, deletedAt: null },
+            select: {
+              id: true,
+              title: true,
+              status: true,
+              hiddenByReportsAt: true,
+              companyId: true,
+              company: {
+                select: {
+                  id: true,
+                  name: true,
+                  ownerId: true,
+                  isTrusted: true,
+                },
+              },
+            },
+          });
+
+          if (!job) {
+            throw new NotFoundException('Không tìm thấy tin tuyển dụng');
+          }
+
+          const openCount = await tx.jobReport.count({
+            where: { jobId, status: ReportStatus.OPEN },
+          });
+
+          if (openCount === 0) {
+            throw new BadRequestException('Tin tuyển dụng này không có báo cáo nào đang chờ xử lý');
+          }
+
+          if (job.status !== JobStatus.APPROVED && job.status !== JobStatus.PENDING) {
+            throw new BadRequestException(
+              `Chỉ có thể gỡ tin đang ở trạng thái APPROVED hoặc PENDING (trạng thái hiện tại: ${job.status})`,
+            );
+          }
+
+          const wasTrusted = Boolean(job.company?.isTrusted);
+          const updatedJob = await this.adminService.executeTakedownInTransaction(
+            tx,
+            job,
+            reason,
+            adminId,
+          );
+
+          return { job, openCount, wasTrusted, updatedJob };
+        })
+        .catch((error: unknown) => {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+            throw new ConflictException('Trạng thái tin tuyển dụng đã thay đổi. Vui lòng tải lại.');
+          }
+          throw error;
+        });
 
       await this.audit.log({
         action: AuditAction.JOB_TAKEN_DOWN,
@@ -359,19 +381,19 @@ export class JobReportsService {
         entityType: AuditEntity.JOB,
         entityId: jobId,
         metadata: {
-          companyId: job.companyId,
-          previousStatus: job.status,
+          companyId: txData.job.companyId,
+          previousStatus: txData.job.status,
           reason,
           source: 'REPORT_RESOLVE',
         },
       });
 
-      if (wasTrusted) {
+      if (txData.wasTrusted) {
         await this.audit.log({
           action: AuditAction.COMPANY_TRUST_REVOKED,
           actorId: adminId,
           entityType: AuditEntity.COMPANY,
-          entityId: job.companyId,
+          entityId: txData.job.companyId,
           metadata: {
             trigger: 'REPORT_TAKEDOWN',
             jobId,
@@ -381,70 +403,120 @@ export class JobReportsService {
 
       return {
         action: ResolveReportAction.TAKEDOWN,
-        resolvedCount: openCount,
-        job: updatedJob,
+        resolvedCount: txData.openCount,
+        job: txData.updatedJob,
       };
     }
 
     // Nhánh DISMISS
     const now = new Date();
-    const shouldRestore = job.hiddenByReportsAt !== null && job.status === JobStatus.PENDING;
+    const result = await this.prisma
+      .$transaction(async (tx) => {
+        const [lockedJob] = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "jobs" WHERE "id" = ${jobId} AND "deletedAt" IS NULL FOR UPDATE
+        `;
 
-    const result = await this.prisma.$transaction(async (tx) => {
-      const updatedReports = await tx.jobReport.updateMany({
-        where: { jobId, status: ReportStatus.OPEN },
-        data: {
-          status: ReportStatus.DISMISSED,
-          resolvedById: adminId,
-          resolvedAt: now,
-        },
-      });
+        if (!lockedJob) {
+          throw new NotFoundException('Không tìm thấy tin tuyển dụng');
+        }
 
-      let restoredJob: {
-        id: string;
-        status: JobStatus;
-        approvedAt: Date | null;
-        hiddenByReportsAt: Date | null;
-      } | null = null;
-      let trustGranted = false;
-      let cleanJobCount = 0;
-
-      if (shouldRestore) {
-        restoredJob = await tx.job.update({
+        const job = await tx.job.findFirst({
           where: { id: jobId, deletedAt: null },
-          data: {
-            status: JobStatus.APPROVED,
-            approvedAt: now,
-            hiddenByReportsAt: null,
-          },
           select: {
             id: true,
             status: true,
-            approvedAt: true,
             hiddenByReportsAt: true,
+            companyId: true,
           },
         });
 
-        const evaluation = await this.trustService.evaluate(job.companyId, tx);
-        trustGranted = evaluation.granted;
-        cleanJobCount = evaluation.cleanJobCount;
-      }
+        if (!job) {
+          throw new NotFoundException('Không tìm thấy tin tuyển dụng');
+        }
 
-      return {
-        resolvedCount: updatedReports.count,
-        restored: shouldRestore,
-        trustGranted,
-        cleanJobCount,
-        job: restoredJob,
-      };
-    });
+        const openCount = await tx.jobReport.count({
+          where: { jobId, status: ReportStatus.OPEN },
+        });
+
+        if (openCount === 0) {
+          throw new BadRequestException('Tin tuyển dụng này không có báo cáo nào đang chờ xử lý');
+        }
+
+        const updatedReports = await tx.jobReport.updateMany({
+          where: { jobId, status: ReportStatus.OPEN },
+          data: {
+            status: ReportStatus.DISMISSED,
+            resolvedById: adminId,
+            resolvedAt: now,
+          },
+        });
+
+        const shouldRestore = job.hiddenByReportsAt !== null && job.status === JobStatus.PENDING;
+        let restoredJob: {
+          id: string;
+          status: JobStatus;
+          approvedAt: Date | null;
+          hiddenByReportsAt: Date | null;
+        } | null = null;
+        let restored = false;
+        let trustGranted = false;
+        let cleanJobCount = 0;
+
+        if (shouldRestore) {
+          const restoreResult = await tx.job.updateMany({
+            where: {
+              id: jobId,
+              deletedAt: null,
+              status: JobStatus.PENDING,
+              hiddenByReportsAt: { not: null },
+            },
+            data: {
+              status: JobStatus.APPROVED,
+              approvedAt: now,
+              hiddenByReportsAt: null,
+            },
+          });
+
+          if (restoreResult.count > 0) {
+            restored = true;
+            restoredJob = await tx.job.findUnique({
+              where: { id: jobId },
+              select: {
+                id: true,
+                status: true,
+                approvedAt: true,
+                hiddenByReportsAt: true,
+              },
+            });
+
+            const evaluation = await this.trustService.evaluate(job.companyId, tx);
+            trustGranted = evaluation.granted;
+            cleanJobCount = evaluation.cleanJobCount;
+          }
+        }
+
+        return {
+          companyId: job.companyId,
+          resolvedCount: updatedReports.count,
+          restored,
+          trustGranted,
+          cleanJobCount,
+          job: restoredJob,
+        };
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+          throw new ConflictException('Trạng thái tin tuyển dụng đã thay đổi. Vui lòng tải lại.');
+        }
+        throw error;
+      });
 
     if (result.trustGranted) {
       await this.audit.log({
         action: AuditAction.COMPANY_TRUST_GRANTED,
         actorId: adminId,
         entityType: AuditEntity.COMPANY,
-        entityId: job.companyId,
+        entityId: result.companyId,
         metadata: {
           trigger: 'REPORT_DISMISSED',
           jobId,

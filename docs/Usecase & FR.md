@@ -45,11 +45,11 @@ MVP gồm **21 use case** trong tổng số 27 use case. Nhóm chọn đưa thê
 | Ứng viên phía Recruiter | UC16 Danh sách ứng viên theo tin, UC17 Xem hồ sơ và tải CV, UC18 Cập nhật trạng thái | Oanh |
 | Phỏng vấn và thông báo | UC19 Quản lý lịch phỏng vấn, UC27 Gửi thông báo (email) | Thành |
 
-**Mở rộng sau MVP (6 use case):** UC11 Rút đơn, UC12 Xem thông báo in-app, UC20 Dashboard Recruiter, UC24 Dashboard Admin, UC25 Nhật ký hoạt động, UC26 Ứng viên xem lịch phỏng vấn.
+**Mở rộng đã triển khai (6 use case):** UC11 Rút đơn, UC12 Xem thông báo in-app (Candidate), UC20 Dashboard Recruiter, UC24 Dashboard Admin, UC25 Nhật ký hoạt động, UC26 Ứng viên xem lịch phỏng vấn.
 
-**Mở rộng ngoài 27 use case ban đầu (Giải pháp giảm tải duyệt tin):** UC28 Báo cáo tin tuyển dụng vi phạm (Candidate), UC29 Xử lý báo cáo, gỡ tin và quản lý công ty tin cậy (Admin). Tham khảo chi tiết thiết kế và biểu đồ tại [Bieu-do-va-API-tin-cay-bao-cao.md](Bieu-do-va-API-tin-cay-bao-cao.md).
+**Mở rộng thêm đã triển khai (ngoài 27 use case ban đầu):** UC28 Báo cáo tin tuyển dụng vi phạm (Candidate), UC29 Xử lý báo cáo, gỡ tin và quản lý công ty tin cậy (Admin). Tham khảo chi tiết thiết kế và biểu đồ tại [Bieu-do-va-API-tin-cay-bao-cao.md](Bieu-do-va-API-tin-cay-bao-cao.md).
 
-**Nâng cao nếu còn thời gian:** quên mật khẩu, xác thực email, lưu việc làm yêu thích.
+**Nâng cao chưa triển khai (tùy chọn):** quên mật khẩu (FR-06), xác thực email (FR-07), lưu việc làm yêu thích (FR-16).
 
 #### 
 

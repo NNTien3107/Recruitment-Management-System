@@ -46,14 +46,15 @@ const columns: Column<AuditLog>[] = [
   { header: 'IP', className: 'whitespace-nowrap', cell: (log) => log.ip ?? '—' },
   {
     header: 'Chi tiết',
-    cell: (log) =>
-      log.metadata ? (
-        <code title={JSON.stringify(log.metadata)} className="block max-w-xs truncate text-xs">
-          {JSON.stringify(log.metadata)}
+    cell: (log) => {
+      if (!log.metadata) return '—';
+      const serialized = JSON.stringify(log.metadata);
+      return (
+        <code title={serialized} className="block max-w-xs truncate text-xs">
+          {serialized}
         </code>
-      ) : (
-        '—'
-      ),
+      );
+    },
   },
 ];
 

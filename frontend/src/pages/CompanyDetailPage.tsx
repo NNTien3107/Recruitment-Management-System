@@ -4,6 +4,7 @@ import { fetchCompanyById } from '../api/companies.api';
 import { AppLink } from '../components/Router';
 import type { CompanyDetail } from '../types/models';
 import { formatDate, formatSalary, JOB_LEVEL_LABELS, JOB_TYPE_LABELS } from '../utils/formatters';
+import { toSafeHttpUrl } from '../utils/url';
 
 interface CompanyDetailPageProps {
   companyId?: string;
@@ -17,6 +18,9 @@ export function CompanyDetailPage({ companyId: propCompanyId }: CompanyDetailPag
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!companyId) {
+      return;
+    }
     let cancelled = false;
     const loadCompany = async () => {
       setLoading(true);
@@ -38,6 +42,14 @@ export function CompanyDetailPage({ companyId: propCompanyId }: CompanyDetailPag
       cancelled = true;
     };
   }, [companyId]);
+
+  if (!companyId) {
+    return (
+      <div className="rms-container rms-page-section">
+        <div className="rms-alert rms-alert-error">Mã công ty không hợp lệ.</div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -95,9 +107,9 @@ export function CompanyDetailPage({ companyId: propCompanyId }: CompanyDetailPag
               {company.address && (
                 <span className="rms-badge rms-badge-neutral">📍 {company.address}</span>
               )}
-              {company.website && (
+              {company.website && toSafeHttpUrl(company.website) && (
                 <a
-                  href={company.website}
+                  href={toSafeHttpUrl(company.website)!}
                   target="_blank"
                   rel="noreferrer"
                   className="rms-badge rms-badge-link"
@@ -201,11 +213,11 @@ export function CompanyDetailPage({ companyId: propCompanyId }: CompanyDetailPag
                   <dd>{company.address}</dd>
                 </div>
               )}
-              {company.website && (
+              {company.website && toSafeHttpUrl(company.website) && (
                 <div className="rms-info-item">
                   <dt>Website:</dt>
                   <dd>
-                    <a href={company.website} target="_blank" rel="noreferrer">
+                    <a href={toSafeHttpUrl(company.website)!} target="_blank" rel="noreferrer">
                       {company.website}
                     </a>
                   </dd>

@@ -38,12 +38,12 @@ Mỗi người làm cả Backend lẫn Frontend của module mình phụ trách.
 
 * Trạng thái tin: DRAFT, PENDING, APPROVED, CLOSED, REJECTED. Chỉ APPROVED mới hiển thị công khai.  
 * Xóa mềm bằng cột `deletedAt` (BR-05). Kiểm tra công ty đã có trước khi đăng tin (BR-04).  
-* Sửa tin đã APPROVED thì chuyển lại PENDING (BR-08).  
+* Sửa nội dung quan trọng của tin đã APPROVED thì chuyển lại PENDING, trừ công ty tin cậy theo BR-09 (BR-08).  
 * Kiểm tra quyền sở hữu: Recruiter chỉ sửa, đóng tin của chính mình.
 
 **Search và phân trang (UC05, UC06):**
 
-* Một endpoint `GET /jobs` nhận `keyword, skills, location, salaryMin, salaryMax, jobType, level, sort, page, pageSize` (tối đa 50).  
+* Một endpoint `GET /api/jobs` nhận `keyword, skills, location, salaryMin, salaryMax, jobType, level, sort, page, pageSize` (tối đa 50).  
 * Chỉ trả tin APPROVED và đang mở. Đánh index các cột lọc.  
 * Seed khoảng 10.000 tin để kiểm tra thời gian phản hồi dưới 500 ms.
 
@@ -68,7 +68,7 @@ Mỗi người làm cả Backend lẫn Frontend của module mình phụ trách.
 **Phía Recruiter (UC16, 17, 18):**
 
 * Danh sách ứng viên theo tin, lọc theo trạng thái; kiểm tra tin đó thuộc Recruiter đang đăng nhập.  
-* Viết hàm `canTransition(from, to)` chứa bảng chuyển trạng thái hợp lệ; mọi thay đổi trạng thái đi qua hàm này.  
+* Viết hàm `canTransition(from, to, actor)` chứa bảng chuyển trạng thái hợp lệ; mọi thay đổi trạng thái đi qua hàm này.  
 * Sau khi đổi trạng thái, gọi `NotificationService` của D.  
 * Unit test đầy đủ bảng chuyển trạng thái, gồm cả các trường hợp bị từ chối.
 

@@ -5,10 +5,13 @@ import { homePathForRole } from './paths';
 import type { Role } from './types';
 
 function isPathAllowedForRole(path: string, role: Role): boolean {
+  if (!path.startsWith('/') || path.startsWith('//') || path.startsWith('/\\')) {
+    return false;
+  }
   if (path.startsWith('/admin')) return role === 'ADMIN';
   if (path.startsWith('/recruiter')) return role === 'RECRUITER';
   if (path.startsWith('/candidate')) return role === 'CANDIDATE';
-  return path.startsWith('/');
+  return true;
 }
 
 function resolveFromPath(state: unknown): string | undefined {

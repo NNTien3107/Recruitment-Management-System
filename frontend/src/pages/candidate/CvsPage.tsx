@@ -148,7 +148,7 @@ export const CvsPage: React.FC = () => {
     <div style={{ maxWidth: '950px', margin: '32px auto', padding: '0 20px' }}>
       <div style={{ marginBottom: '24px' }}>
         <h1 style={{ fontSize: '26px', fontWeight: '700', color: '#111827', margin: '0 0 6px 0' }}>
-          Upload và quản lý CV (UC08)
+          Upload và quản lý CV
         </h1>
         <p style={{ color: '#6b7280', fontSize: '14px', margin: 0 }}>
           Hỗ trợ định dạng PDF, DOCX (tối đa 5MB). File được lưu trữ bảo mật và mã hóa tên ngẫu
@@ -364,7 +364,7 @@ export const CvsPage: React.FC = () => {
                     </div>
                     <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '4px' }}>
                       {cv.originalName} • {formatFileSize(cv.fileSize)} • Ngày tải:{' '}
-                      {new Date(cv.createdAt).toLocaleDateString()}
+                      {new Date(cv.createdAt).toLocaleDateString('vi-VN')}
                     </div>
                   </div>
                 </div>

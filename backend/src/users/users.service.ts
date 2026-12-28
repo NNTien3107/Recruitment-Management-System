@@ -86,39 +86,65 @@ export class UsersService {
   }
 
   async update(id: string, dto: UpdateUserDto, actorId?: string) {
-    const existing = await this.findOne(id); // báo 404 rõ ràng nếu không tồn tại
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const existing = await tx.user.findUnique({ where: { id }, select: userSelect });
+          if (!existing) {
+            throw new NotFoundException('Không tìm thấy người dùng');
+          }
 
-    if (dto.role !== undefined && dto.role !== existing.role) {
-      if (dto.role === Role.ADMIN) {
-        throw new ForbiddenException('Không được phép nâng quyền lên Quản trị viên qua API');
-      }
-      if (actorId && actorId === id) {
-        throw new BadRequestException('Không thể tự thay đổi vai trò của chính mình');
-      }
+          if (dto.role !== undefined && dto.role !== existing.role) {
+            if (dto.role === Role.ADMIN) {
+              throw new ForbiddenException('Không được phép nâng quyền lên Quản trị viên qua API');
+            }
+            if (actorId && actorId === id) {
+              throw new BadRequestException('Không thể tự thay đổi vai trò của chính mình');
+            }
 
-      if (existing.role === Role.ADMIN) {
-        const activeAdmins = await this.prisma.user.count({
-          where: { role: Role.ADMIN, isLocked: false },
-        });
-        if (activeAdmins <= 1) {
-          throw new BadRequestException('Không thể hạ quyền Quản trị viên cuối cùng của hệ thống');
-        }
-      }
+            if (existing.role === Role.ADMIN) {
+              const activeAdmins = await tx.user.count({
+                where: { role: Role.ADMIN, isLocked: false },
+              });
+              if (activeAdmins <= 1) {
+                throw new BadRequestException(
+                  'Không thể hạ quyền Quản trị viên cuối cùng của hệ thống',
+                );
+              }
+            }
 
-      const [ownedCompany, applicationCount] = await Promise.all([
-        this.prisma.company.findUnique({ where: { ownerId: id }, select: { id: true } }),
-        this.prisma.application.count({ where: { candidateId: id } }),
-      ]);
+            const [ownedCompany, applicationCount] = await Promise.all([
+              tx.company.findUnique({ where: { ownerId: id }, select: { id: true } }),
+              tx.application.count({ where: { candidateId: id } }),
+            ]);
 
-      if (ownedCompany) {
-        throw new ConflictException('Không thể đổi vai trò khi tài khoản đã sở hữu công ty');
+            if (ownedCompany) {
+              throw new ConflictException('Không thể đổi vai trò khi tài khoản đã sở hữu công ty');
+            }
+            if (applicationCount > 0) {
+              throw new ConflictException(
+                'Không thể đổi vai trò khi tài khoản đã có đơn ứng tuyển',
+              );
+            }
+          }
+
+          return tx.user.update({
+            where: { id },
+            data: {
+              ...(dto.fullName !== undefined && { fullName: dto.fullName }),
+              ...(dto.role !== undefined && { role: dto.role }),
+            },
+            select: userSelect,
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+        throw new ConflictException('Dữ liệu người dùng vừa thay đổi. Vui lòng thử lại.');
       }
-      if (applicationCount > 0) {
-        throw new ConflictException('Không thể đổi vai trò khi tài khoản đã có đơn ứng tuyển');
-      }
+      throw error;
     }
-
-    return this.prisma.user.update({ where: { id }, data: dto, select: userSelect });
   }
 
   // Dành cho AuthService (bước 7): cần passwordHash nên KHÔNG dùng userSelect

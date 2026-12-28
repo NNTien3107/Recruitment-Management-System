@@ -2,7 +2,13 @@ import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nes
 import { map, Observable } from 'rxjs';
 
 function isPaginated(data: unknown): data is { items: unknown[]; meta: unknown } {
-  return typeof data === 'object' && data !== null && 'items' in data && 'meta' in data;
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    'items' in data &&
+    Array.isArray(data.items) &&
+    'meta' in data
+  );
 }
 
 @Injectable()

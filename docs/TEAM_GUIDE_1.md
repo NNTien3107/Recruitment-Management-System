@@ -9,11 +9,11 @@
 |---|----------|-----------|
 | 1 | Monorepo `/backend` + `/frontend`, ESLint, Prettier, Husky | Xong |
 | 2 | `docker-compose.yml` (PostgreSQL + backend + frontend) | Xong |
-| 3 | GitHub Actions CI + bảo vệ nhánh | **Chưa làm** (hoãn) |
+| 3 | GitHub Actions CI (`backend-ci`, `backend-e2e`, `frontend-ci`) | Xong |
 | 4 | ConfigModule (.env), PrismaService, endpoint `/health` | Xong |
 | 5 | ValidationPipe, Exception Filter, Response Interceptor, Swagger | Xong |
 | 6 | Module mẫu `users` hoàn chỉnh | Xong |
-| 7+ | Auth (UC01–04), JwtAuthGuard, RolesGuard, `@Roles()`, `@CurrentUser()` | **Đang làm** |
+| 7+ | Auth (UC01–04), JwtAuthGuard, RolesGuard, `@Roles()`, `@CurrentUser()` | Xong |
 
 ## 2. Cách chạy dự án
 
@@ -28,8 +28,9 @@ npx prisma migrate dev                    # áp dụng migration
 npm run start:dev
 ```
 
-- Swagger: `http://localhost:3000/api/docs` (chỉnh theo cấu hình thực tế)
-- Health check: `GET /health`
+- Swagger: `http://localhost:3000/api/docs` (chỉ bật ngoài môi trường `production`)
+- Health check: `GET /health` (không có tiền tố `/api`)
+- *(Lưu ý: container backend trong Docker đã tự chạy `prisma migrate deploy` khi khởi động.)*
 
 ## 3. Cấu trúc thư mục
 - Xem trong file tree.txt
@@ -126,7 +127,7 @@ git branch -d feature/jobs-search-filter
 
 ### Nam (B) – Company, Jobs, Search, Admin
 - Thiết kế schema Prisma: `Company`, `Job` (trạng thái DRAFT/PENDING/APPROVED/CLOSED/REJECTED, `deletedAt`).
-- Làm CRUD `Company`, `Jobs`, `GET /jobs` (filter, phân trang, tối đa 50) theo mẫu `users`.
+- Làm CRUD `Company`, `Jobs`, `GET /api/jobs` (filter, phân trang, tối đa 50) theo mẫu `users`.
 - Viết script seed ~10.000 tin; đánh index các cột lọc.
 - Tạm thời **chưa gắn guard**; để chỗ `// TODO: @UseGuards(JwtAuthGuard, RolesGuard)` — gắn sau khi A xong Auth.
 - UC22 (khóa/mở khóa) cần hàm thu hồi refresh token của A → làm sau.
@@ -134,7 +135,7 @@ git branch -d feature/jobs-search-filter
 ### Oanh (C) – Candidate, CV, Applications
 - Schema: `CandidateProfile`, `Cv`, `Application` (unique `candidateId + jobId`), `ApplicationStatusHistory`.
 - Viết `StorageService` (interface + bản local disk); đây là service dùng chung (Company logo của B cũng dùng) → làm sớm, báo cả nhóm.
-- Viết `canTransition(from, to)` + unit test đầy đủ bảng chuyển trạng thái.
+- Viết `canTransition(from, to, actor)` + unit test đầy đủ bảng chuyển trạng thái.
 - Chờ `Job` của B cho UC09; có thể dùng dữ liệu giả để test.
 
 ### Thành (D) – Interviews, Notification, Email

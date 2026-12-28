@@ -99,6 +99,9 @@ export class LocalStorageService extends StorageService implements OnModuleInit 
     let filename: string;
     if (options?.customFilename) {
       const sanitized = path.basename(options.customFilename).replace(/[^a-zA-Z0-9._-]/g, '_');
+      if (!sanitized || sanitized === '.' || sanitized === '..') {
+        throw new BadRequestException('Tên file lưu trữ không hợp lệ');
+      }
       filename = sanitized;
     } else {
       filename = `${randomUUID()}${normalizedExt}`;
@@ -126,7 +129,11 @@ export class LocalStorageService extends StorageService implements OnModuleInit 
 
     try {
       await fs.promises.mkdir(targetDir, { recursive: true });
-      const fullPath = path.join(targetDir, filename);
+      const fullPath = path.resolve(targetDir, filename);
+      const relativeToBase = path.relative(this.baseUploadDir, fullPath);
+      if (!relativeToBase || relativeToBase.startsWith('..') || path.isAbsolute(relativeToBase)) {
+        throw new BadRequestException('Đường dẫn file lưu trữ không hợp lệ');
+      }
 
       await fs.promises.writeFile(fullPath, file.buffer);
 

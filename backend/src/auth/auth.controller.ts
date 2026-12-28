@@ -27,6 +27,7 @@ export class AuthController {
   ) {}
 
   @Post('register')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Đăng ký tài khoản (Candidate hoặc Recruiter)' })
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
@@ -44,6 +45,7 @@ export class AuthController {
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @ApiOperation({ summary: 'Làm mới access token bằng refresh token trong cookie' })
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     try {
@@ -77,17 +79,23 @@ export class AuthController {
     return cookies?.[REFRESH_COOKIE];
   }
 
-  private setRefreshCookie(res: Response, token: string) {
-    res.cookie(REFRESH_COOKIE, token, {
+  private getRefreshCookieOptions() {
+    return {
       httpOnly: true,
       secure: this.config.get('NODE_ENV') === 'production',
-      sameSite: 'strict',
+      sameSite: 'strict' as const,
       path: COOKIE_PATH,
+    };
+  }
+
+  private setRefreshCookie(res: Response, token: string) {
+    res.cookie(REFRESH_COOKIE, token, {
+      ...this.getRefreshCookieOptions(),
       maxAge: this.refreshTokens.ttlMs,
     });
   }
 
   private clearRefreshCookie(res: Response) {
-    res.clearCookie(REFRESH_COOKIE, { path: COOKIE_PATH });
+    res.clearCookie(REFRESH_COOKIE, this.getRefreshCookieOptions());
   }
 }

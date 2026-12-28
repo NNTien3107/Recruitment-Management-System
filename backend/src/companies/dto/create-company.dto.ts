@@ -40,7 +40,10 @@ export class CreateCompanyDto {
   })
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
-  @IsUrl({}, { message: 'Website phải là một URL hợp lệ' })
+  @IsUrl(
+    { require_protocol: true, protocols: ['http', 'https'] },
+    { message: 'Website phải là URL http:// hoặc https:// hợp lệ' },
+  )
   @MaxLength(255)
   website?: string;
 

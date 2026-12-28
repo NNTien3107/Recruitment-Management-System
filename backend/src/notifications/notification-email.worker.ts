@@ -25,7 +25,11 @@ export class NotificationEmailWorker implements OnModuleInit, OnModuleDestroy {
     if (!this.mail.enabled) return;
     this.timer = setInterval(() => {
       this.active ??= this.deliverPending()
-        .catch(() => this.logger.error('Không thể xử lý hàng đợi email'))
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Không thể xử lý hàng đợi email: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        )
         .finally(() => {
           this.active = undefined;
         });
@@ -80,9 +84,13 @@ export class NotificationEmailWorker implements OnModuleInit, OnModuleDestroy {
       try {
         const email = renderEmail(user.fullName, readNotificationEvent(type, payload));
         await this.mail.send(user.email, email.subject, email.text);
-      } catch {
+      } catch (error: unknown) {
         const attempt = emailAttempts + 1;
-        this.logger.warn(`Gửi email thất bại cho thông báo ${id} (lần ${attempt}/${maxAttempts})`);
+        this.logger.warn(
+          `Gửi email thất bại cho thông báo ${id} (lần ${attempt}/${maxAttempts}): ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
         await this.prisma.notification.updateMany({
           where,
           data: {

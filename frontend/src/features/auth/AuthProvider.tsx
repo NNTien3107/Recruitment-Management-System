@@ -38,12 +38,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setSessionExpiredHandler(null);
   }, [queryClient]);
 
-  const login = useCallback(async (email: string, password: string): Promise<AuthUser> => {
-    const { accessToken, user } = await loginRequest({ email, password });
-    setAccessToken(accessToken);
-    setState({ status: 'authenticated', user });
-    return user;
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string): Promise<AuthUser> => {
+      const { accessToken, user } = await loginRequest({ email, password });
+      queryClient.clear();
+      setAccessToken(accessToken);
+      setState({ status: 'authenticated', user });
+      return user;
+    },
+    [queryClient],
+  );
 
   const logout = useCallback(async () => {
     try {

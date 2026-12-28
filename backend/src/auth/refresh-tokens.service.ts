@@ -97,7 +97,7 @@ export class RefreshTokensService {
       }
 
       const { count } = await tx.refreshToken.updateMany({
-        where: { id: tokenId, revokedAt: null },
+        where: { id: tokenId, revokedAt: null, expiresAt: { gt: new Date() } },
         data: { revokedAt: new Date() },
       });
 
