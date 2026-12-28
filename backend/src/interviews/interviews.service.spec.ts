@@ -12,11 +12,12 @@ describe(InterviewsService.name, () => {
     job: { title: 'Developer', company: { ownerId: 'recruiter' } },
   };
   const findUnique = jest.fn();
+  const findFirst = jest.fn();
   const create = jest.fn();
   const findMany = jest.fn();
   const count = jest.fn();
   const notify = jest.fn();
-  const tx = { application: { findUnique }, interview: { create } };
+  const tx = { application: { findUnique }, interview: { findFirst, create } };
   const prisma = {
     interview: { findMany, count },
     $transaction: (action: ((client: typeof tx) => Promise<unknown>) | Promise<unknown>[]) =>
@@ -29,6 +30,7 @@ describe(InterviewsService.name, () => {
     jest.resetAllMocks();
     jest.useFakeTimers().setSystemTime(new Date('2035-05-01T00:00:00Z'));
     findUnique.mockResolvedValue(application);
+    findFirst.mockResolvedValue(null);
     create.mockResolvedValue({ scheduledAt: new Date(scheduledAt), location: dto.location });
   });
 

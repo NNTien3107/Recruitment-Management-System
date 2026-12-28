@@ -341,7 +341,10 @@ export async function crawlTopDev(store: CrawlStore, targetLimit: number): Promi
         name: companyName,
         description: companyDesc && !looksTruncated(companyDesc) ? companyDesc : null,
         website: extractWebsite(null, item.company?.website || item.company?.detail_url),
-        logoUrl: item.company?.image_logo?.trim() || null,
+        logoUrl:
+          item.company?.image_logo && /^https?:\/\//i.test(item.company.image_logo.trim())
+            ? item.company.image_logo.trim()
+            : null,
         address: address || null,
         industry: item.company?.industries_str?.trim() || 'Công nghệ thông tin',
         size: numEmp ? `${numEmp} nhân viên` : null,

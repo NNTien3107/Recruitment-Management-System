@@ -124,7 +124,10 @@ export const ApplicationHistoryPage: React.FC = () => {
 
   const openWithdrawModal = (app: ApplicationItem) => {
     if (!canWithdraw(app.status)) {
-      alert(`Không thể rút đơn ứng tuyển khi đã ở trạng thái kết thúc (${app.status})`);
+      setMessage({
+        type: 'error',
+        text: `Không thể rút đơn ứng tuyển khi đã ở trạng thái kết thúc (${app.status})`,
+      });
       return;
     }
     setWithdrawApp(app);

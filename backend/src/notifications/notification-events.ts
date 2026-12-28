@@ -9,6 +9,7 @@ export const recipientRole: Record<NotificationType, Role> = {
   APPLICATION_WITHDRAWN: Role.RECRUITER,
   JOB_AUTO_APPROVED: Role.RECRUITER,
   JOB_HIDDEN_BY_REPORTS: Role.RECRUITER,
+  JOB_REJECTED: Role.RECRUITER,
   JOB_TAKEN_DOWN: Role.RECRUITER,
   COMPANY_TRUST_GRANTED: Role.RECRUITER,
   COMPANY_TRUST_REVOKED: Role.RECRUITER,
@@ -39,6 +40,11 @@ export type NotificationEvents = {
   JOB_HIDDEN_BY_REPORTS: {
     jobId: string;
     jobTitle: string;
+  };
+  JOB_REJECTED: {
+    jobId: string;
+    jobTitle: string;
+    reason: string;
   };
   JOB_TAKEN_DOWN: {
     jobId: string;

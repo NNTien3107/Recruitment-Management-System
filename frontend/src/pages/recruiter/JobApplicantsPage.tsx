@@ -275,7 +275,10 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
       setStatusModalApp(null);
       await loadApplicants();
     } catch (err: unknown) {
-      alert(`Lỗi khi đổi trạng thái: ${resolveErrorText(err)}`);
+      setMessage({
+        type: 'error',
+        text: `Lỗi khi đổi trạng thái: ${resolveErrorText(err)}`,
+      });
     } finally {
       setUpdatingStatus(false);
     }

@@ -1,5 +1,5 @@
-import type { ApiResponse, CompanyDetail, PaginatedResponse } from '../types/models';
-import { ApiError, apiRequest, buildQueryString } from './client';
+import type { ApiResponse, CompanyDetail } from '../types/models';
+import { ApiError, apiRequest } from './client';
 
 export interface QueryCompaniesParams {
   page?: number;
@@ -29,24 +29,6 @@ export type UpdateCompanyPayload = {
   industry?: string | null;
   size?: string | null;
 };
-
-/**
- * Danh sách công ty công khai
- * Kết nối: GET /api/companies
- */
-export async function fetchCompanies(
-  params: QueryCompaniesParams = {},
-): Promise<PaginatedResponse<CompanyDetail>> {
-  const queryString = buildQueryString({
-    page: params.page ?? 1,
-    pageSize: params.pageSize ?? 12,
-    keyword: params.keyword,
-    industry: params.industry,
-    size: params.size,
-  });
-
-  return apiRequest<PaginatedResponse<CompanyDetail>>(`/companies${queryString}`);
-}
 
 /**
  * Xem chi tiết thông tin công ty kèm danh sách việc làm đã duyệt (UC06, FR-20)
