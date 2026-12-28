@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 
 import { applicationApi } from '../../api/applicationApi';
@@ -59,7 +59,10 @@ export const ApplicationHistoryPage: React.FC = () => {
     };
   }, [keyword, appliedKeyword]);
 
+  const latestRequestRef = useRef(0);
+
   const loadApplications = useCallback(async () => {
+    const requestId = ++latestRequestRef.current;
     try {
       setLoading(true);
       const res = await applicationApi.getMyApplications({
@@ -69,6 +72,8 @@ export const ApplicationHistoryPage: React.FC = () => {
         keyword: appliedKeyword || undefined,
       });
 
+      if (requestId !== latestRequestRef.current) return;
+
       if (res.meta.totalPages > 0 && page > res.meta.totalPages) {
         setPage(res.meta.totalPages);
         return;
@@ -77,10 +82,13 @@ export const ApplicationHistoryPage: React.FC = () => {
       setApplications(res.data);
       setMeta(res.meta);
     } catch (err: unknown) {
+      if (requestId !== latestRequestRef.current) return;
       const msg = err instanceof Error ? err.message : String(err);
       setMessage({ type: 'error', text: `Lỗi tải lịch sử ứng tuyển: ${msg}` });
     } finally {
-      setLoading(false);
+      if (requestId === latestRequestRef.current) {
+        setLoading(false);
+      }
     }
   }, [page, statusFilter, appliedKeyword]);
 

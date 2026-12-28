@@ -27,6 +27,7 @@ export class AuthController {
   ) {}
 
   @Post('register')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Đăng ký tài khoản (Candidate hoặc Recruiter)' })
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
@@ -44,6 +45,7 @@ export class AuthController {
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @ApiOperation({ summary: 'Làm mới access token bằng refresh token trong cookie' })
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     try {

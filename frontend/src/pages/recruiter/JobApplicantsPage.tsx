@@ -1,5 +1,5 @@
 import axios from 'axios';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useInRouterContext, useSearchParams } from 'react-router-dom';
 import { applicationApi } from '../../api/applicationApi';
 import type { ApplicationItem, ApplicationStatus } from '../../api/applicationApi';
@@ -153,7 +153,10 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
     };
   }, [keyword, appliedKeyword]);
 
+  const latestRequestRef = useRef(0);
+
   const loadApplicants = useCallback(async () => {
+    const requestId = ++latestRequestRef.current;
     if (!jobId) {
       setApplicants([]);
       setMeta({ page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 0 });
@@ -169,6 +172,8 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
         keyword: appliedKeyword || undefined,
       });
 
+      if (requestId !== latestRequestRef.current) return;
+
       if (res.meta.totalPages > 0 && page > res.meta.totalPages) {
         setPage(res.meta.totalPages);
         return;
@@ -177,6 +182,7 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
       setApplicants(res.data);
       setMeta(res.meta);
     } catch (err: unknown) {
+      if (requestId !== latestRequestRef.current) return;
       setMessage({
         type: 'error',
         text: `Không thể tải danh sách ứng viên: ${resolveErrorText(err)}`,
@@ -184,7 +190,9 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
       setApplicants([]);
       setMeta({ page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 0 });
     } finally {
-      setLoading(false);
+      if (requestId === latestRequestRef.current) {
+        setLoading(false);
+      }
     }
   }, [jobId, page, statusFilter, appliedKeyword]);
 

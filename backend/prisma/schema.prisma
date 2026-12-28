@@ -256,6 +256,7 @@ model Cv {
 
   applications Application[]
 
+  @@index([candidateId])
   @@map("cvs")
 }
 
@@ -276,6 +277,8 @@ model Application {
   interviews    Interview[]
 
   @@unique([candidateId, jobId]) // BR-02
+  @@index([jobId])
+  @@index([cvId])
   @@map("applications")
 }
 
@@ -290,6 +293,8 @@ model ApplicationStatusHistory {
   note          String?
   createdAt     DateTime           @default(now())
 
+  @@index([applicationId, createdAt])
+  @@index([changedById])
   @@map("application_status_histories")
 }
 

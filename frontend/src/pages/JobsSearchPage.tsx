@@ -134,6 +134,31 @@ export function JobsSearchPage() {
 
   // Job đang được chọn trong Split-View (cột phải)
   const [selectedJobId, setSelectedJobId] = useState<string | null>(initialSelectedId);
+
+  // Đồng bộ lại state khi URL search params thay đổi (điều hướng / Back / Forward)
+  const searchParamsKey = searchParams.toString();
+  const [prevSearchParamsKey, setPrevSearchParamsKey] = useState(searchParamsKey);
+  if (searchParamsKey !== prevSearchParamsKey) {
+    const nextKeyword = searchParams.get('keyword') ?? '';
+    const nextSkills = searchParams.get('skills') ?? '';
+    const nextLocation = searchParams.get('location') ?? '';
+    const nextSelected = searchParams.get('selected');
+
+    setPrevSearchParamsKey(searchParamsKey);
+    setKeyword(nextKeyword);
+    setSkills(nextSkills);
+    setLocation(nextLocation);
+    if (nextSelected !== null) {
+      setSelectedJobId(nextSelected);
+    }
+    setAppliedFilters((prev) => ({
+      ...prev,
+      page: 1,
+      keyword: nextKeyword.trim() || undefined,
+      skills: nextSkills.trim() || undefined,
+      location: nextLocation.trim() || undefined,
+    }));
+  }
   const [applyModalJob, setApplyModalJob] = useState<ApplyJobTarget | null>(null);
   const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(() => new Set());
   const [applyFeedback, setApplyFeedback] = useState<{

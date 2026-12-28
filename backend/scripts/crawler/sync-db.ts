@@ -26,7 +26,13 @@ export async function syncToDatabase(
     await prisma.company.deleteMany({ where: { jobs: { none: {} } } });
   }
 
-  const passwordHash = await argon2.hash('Password123!');
+  const defaultPassword = process.env.CRAWL_DEFAULT_PASSWORD;
+  if (process.env.NODE_ENV === 'production' && (!defaultPassword || defaultPassword.length < 12)) {
+    throw new Error(
+      'Không cho phép dùng mật khẩu mặc định trên production. Hãy cấu hình CRAWL_DEFAULT_PASSWORD (>= 12 ký tự).',
+    );
+  }
+  const passwordHash = await argon2.hash(defaultPassword || 'Password123!');
 
   // Đảm bảo tài khoản Admin và Candidate mặc định luôn tồn tại
   await prisma.user.upsert({

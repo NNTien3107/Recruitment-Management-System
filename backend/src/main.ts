@@ -11,6 +11,7 @@ const DOCS_PATH = '/api/docs';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.enableShutdownHooks();
   const config = app.get(ConfigService);
 
   if (config.get<boolean>('TRUST_PROXY')) {
