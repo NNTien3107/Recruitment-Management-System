@@ -102,7 +102,9 @@ describe('AdminService', () => {
     });
     expect(prisma.user.count).toHaveBeenCalledWith();
     expect(prisma.job.count).toHaveBeenCalledWith({ where: { deletedAt: null } });
-    expect(prisma.application.count).toHaveBeenCalledWith();
+    expect(prisma.application.count).toHaveBeenCalledWith({
+      where: { job: { deletedAt: null } },
+    });
   });
 
   describe('findAllUsers (UC21, FR-31)', () => {

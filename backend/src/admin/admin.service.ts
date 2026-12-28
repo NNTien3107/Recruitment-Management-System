@@ -51,7 +51,7 @@ export class AdminService {
     const [userCount, jobCount, applicationCount] = await this.prisma.$transaction([
       this.prisma.user.count(),
       this.prisma.job.count({ where: { deletedAt: null } }),
-      this.prisma.application.count(),
+      this.prisma.application.count({ where: { job: { deletedAt: null } } }),
     ]);
 
     return { userCount, jobCount, applicationCount };

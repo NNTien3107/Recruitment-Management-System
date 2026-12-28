@@ -48,28 +48,35 @@ export class CompaniesService {
       throw new ConflictException('Mỗi nhà tuyển dụng chỉ được sở hữu một công ty');
     }
 
-    return this.prisma.company.create({
-      data: {
-        ownerId: dto.ownerId,
-        name: dto.name,
-        description: dto.description,
-        website: dto.website,
-        logoUrl: dto.logoUrl,
-        address: dto.address,
-        industry: dto.industry,
-        size: dto.size,
-      },
-      include: {
-        owner: {
-          select: {
-            id: true,
-            email: true,
-            fullName: true,
-            role: true,
+    try {
+      return await this.prisma.company.create({
+        data: {
+          ownerId: dto.ownerId,
+          name: dto.name,
+          description: dto.description,
+          website: dto.website,
+          logoUrl: dto.logoUrl,
+          address: dto.address,
+          industry: dto.industry,
+          size: dto.size,
+        },
+        include: {
+          owner: {
+            select: {
+              id: true,
+              email: true,
+              fullName: true,
+              role: true,
+            },
           },
         },
-      },
-    });
+      });
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('Mỗi nhà tuyển dụng chỉ được sở hữu một công ty');
+      }
+      throw error;
+    }
   }
 
   async findAll(query: QueryCompaniesDto) {
@@ -116,7 +123,19 @@ export class CompaniesService {
   async findOne(id: string) {
     const company = await this.prisma.company.findUnique({
       where: { id },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        website: true,
+        logoUrl: true,
+        address: true,
+        industry: true,
+        size: true,
+        isTrusted: true,
+        trustedAt: true,
+        createdAt: true,
+        updatedAt: true,
         jobs: {
           where: {
             status: 'APPROVED',
@@ -155,7 +174,14 @@ export class CompaniesService {
   }
 
   async update(id: string, dto: UpdateCompanyDto, currentUser?: AuthUser) {
-    const company = await this.findOne(id);
+    const company = await this.prisma.company.findUnique({
+      where: { id },
+      select: { id: true, ownerId: true },
+    });
+
+    if (!company) {
+      throw new NotFoundException('Không tìm thấy thông tin công ty');
+    }
 
     if (currentUser && currentUser.role !== Role.ADMIN && company.ownerId !== currentUser.id) {
       throw new ForbiddenException('Bạn chỉ có quyền cập nhật thông tin công ty của chính mình');

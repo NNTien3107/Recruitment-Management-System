@@ -591,12 +591,22 @@ export class JobsService {
     }
 
     // Xóa mềm: đánh dấu deletedAt và chuyển sang CLOSED
-    return this.prisma.job.update({
-      where: { id },
+    const now = new Date();
+    const { count } = await this.prisma.job.updateMany({
+      where: { id, deletedAt: null },
       data: {
-        deletedAt: new Date(),
+        deletedAt: now,
+        closedAt: job.closedAt ?? now,
         status: JobStatus.CLOSED,
       },
     });
+
+    if (count === 0) {
+      throw new ConflictException(
+        'Trạng thái tin tuyển dụng đã thay đổi, vui lòng tải lại trang và thử lại',
+      );
+    }
+
+    return this.prisma.job.findUniqueOrThrow({ where: { id } });
   }
 }

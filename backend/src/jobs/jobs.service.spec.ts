@@ -567,14 +567,20 @@ describe('JobsService', () => {
 
     it('xóa mềm tin tuyển dụng bằng cách gán deletedAt (BR-05)', async () => {
       prisma.job.findFirst.mockResolvedValue(mockJob);
-      prisma.job.update.mockResolvedValue({ ...mockJob, deletedAt: new Date() });
+      prisma.job.updateMany.mockResolvedValue({ count: 1 });
+      prisma.job.findUniqueOrThrow.mockResolvedValue({ ...mockJob, deletedAt: new Date() });
 
       await service.remove('job-1', ownerId);
 
-      const updateCall = prisma.job.update.mock.calls[0] as [
-        { data: { deletedAt: Date; status: JobStatus } },
+      const updateCall = prisma.job.updateMany.mock.calls[0] as [
+        {
+          where: { id: string; deletedAt: null };
+          data: { deletedAt: Date; closedAt: Date; status: JobStatus };
+        },
       ];
+      expect(updateCall[0].where).toEqual({ id: 'job-1', deletedAt: null });
       expect(updateCall[0].data.deletedAt).toBeDefined();
+      expect(updateCall[0].data.closedAt).toBeDefined();
       expect(updateCall[0].data.status).toBe(JobStatus.CLOSED);
     });
   });

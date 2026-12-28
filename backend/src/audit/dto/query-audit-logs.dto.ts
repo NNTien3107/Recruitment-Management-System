@@ -1,15 +1,14 @@
-import { IsDateString, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsDateString, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
+import { AuditAction, AuditEntity } from '../audit.constants';
 
 export class QueryAuditLogsDto extends PaginationQueryDto {
   @IsOptional()
-  @IsString()
-  @MaxLength(64)
+  @IsIn(Object.values(AuditAction))
   action?: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(64)
+  @IsIn(Object.values(AuditEntity))
   entityType?: string;
 
   @IsOptional()

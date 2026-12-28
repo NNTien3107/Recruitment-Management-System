@@ -167,16 +167,11 @@ export class CandidatesService {
         create: profileCreateData,
       });
 
-      const refreshedUser = await tx.user.findUnique({
-        where: { id: userId },
-        select: { fullName: true, email: true, role: true },
-      });
-
       return {
         userId,
-        email: refreshedUser?.email ?? user.email,
-        fullName: refreshedUser?.fullName ?? normalizedFullName ?? user.fullName,
-        role: refreshedUser?.role ?? user.role,
+        email: user.email,
+        fullName: normalizedFullName ?? user.fullName,
+        role: user.role,
         profile: this.formatProfile(updatedProfile),
       };
     });

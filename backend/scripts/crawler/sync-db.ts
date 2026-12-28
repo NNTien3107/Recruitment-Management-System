@@ -227,11 +227,11 @@ export async function syncToDatabase(
     createdJobsCount += res.count;
   }
 
-  // Cập nhật tin đã tồn tại theo từng lô song song 20 bản ghi
+  // Cập nhật tin đã tồn tại theo từng lô song song 20 bản ghi (cô lập lỗi từng tin)
   const UPDATE_CONCURRENCY = 20;
   for (let i = 0; i < jobsToUpdate.length; i += UPDATE_CONCURRENCY) {
     const chunk = jobsToUpdate.slice(i, i + UPDATE_CONCURRENCY);
-    await Promise.all(
+    const results = await Promise.allSettled(
       chunk.map(({ id, job: j }) =>
         prisma.job.update({
           where: { id },
@@ -250,7 +250,18 @@ export async function syncToDatabase(
         }),
       ),
     );
-    updatedJobsCount += chunk.length;
+    for (let idx = 0; idx < results.length; idx++) {
+      const outcome = results[idx];
+      if (outcome.status === 'fulfilled') {
+        updatedJobsCount++;
+      } else {
+        console.warn(
+          `  ⚠ Bỏ qua cập nhật tin ${chunk[idx].id}: ${
+            outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)
+          }`,
+        );
+      }
+    }
   }
 
   const [totalCompanies, totalJobs] = await Promise.all([

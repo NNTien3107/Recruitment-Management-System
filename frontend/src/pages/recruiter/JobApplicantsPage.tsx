@@ -604,7 +604,7 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
                     {app.candidate?.candidateProfile?.title || 'Chưa cập nhật'}
                   </td>
                   <td style={{ padding: '16px 20px', color: '#6b7280' }}>
-                    {new Date(app.createdAt).toLocaleDateString()}
+                    {new Date(app.createdAt).toLocaleDateString('vi-VN')}
                   </td>
                   <td style={{ padding: '16px 20px' }}>
                     <button
@@ -952,7 +952,7 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <StatusBadge status={h.toStatus} />
                     <span style={{ fontSize: '12px', color: '#6b7280' }}>
-                      {new Date(h.createdAt).toLocaleString()}
+                      {new Date(h.createdAt).toLocaleString('vi-VN')}
                     </span>
                   </div>
                   {h.note && (

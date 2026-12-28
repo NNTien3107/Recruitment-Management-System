@@ -91,7 +91,10 @@ export class CompaniesController {
   @Get('my-company')
   @Auth(Role.RECRUITER, Role.ADMIN)
   @ApiOperation({ summary: 'Lấy thông tin công ty của recruiter hiện tại' })
-  findMyCompany(@CurrentUser() user: AuthUser, @Query('ownerId') ownerId?: string) {
+  findMyCompany(
+    @CurrentUser() user: AuthUser,
+    @Query('ownerId', new ParseUUIDPipe({ optional: true })) ownerId?: string,
+  ) {
     const targetOwnerId = user.role === Role.ADMIN && ownerId ? ownerId : user.id;
     return this.companiesService.findByOwnerId(targetOwnerId);
   }

@@ -143,7 +143,7 @@ export const ApplicationHistoryPage: React.FC = () => {
       );
       setMessage({
         type: 'success',
-        text: `Rút đơn ứng tuyển cho vị trí "${withdrawApp.job?.title || 'đã chọn'}" thành công (UC11)!`,
+        text: `Rút đơn ứng tuyển cho vị trí "${withdrawApp.job?.title || 'đã chọn'}" thành công!`,
       });
 
       // Nếu đang mở modal xem chi tiết của chính đơn này, cập nhật tiến trình hiển thị
@@ -194,7 +194,7 @@ export const ApplicationHistoryPage: React.FC = () => {
             Lịch sử ứng tuyển & Quản lý đơn
           </h1>
           <p style={{ color: '#6b7280', fontSize: '14px', margin: 0 }}>
-            Theo dõi trạng thái, tiến trình xét duyệt và quản lý rút đơn ứng tuyển (UC10, UC11).
+            Theo dõi trạng thái, tiến trình xét duyệt và quản lý rút đơn ứng tuyển.
           </p>
         </div>
 
@@ -357,7 +357,7 @@ export const ApplicationHistoryPage: React.FC = () => {
                     {app.cv?.name || app.cv?.originalName || 'CV đã nộp'}
                   </td>
                   <td style={{ padding: '16px 20px', color: '#6b7280' }}>
-                    {new Date(app.createdAt).toLocaleDateString()}
+                    {new Date(app.createdAt).toLocaleDateString('vi-VN')}
                   </td>
                   <td style={{ padding: '16px 20px' }}>
                     <StatusBadge status={app.status} />
@@ -438,7 +438,7 @@ export const ApplicationHistoryPage: React.FC = () => {
               {selectedApp.job?.title || 'Vị trí ứng tuyển'}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', marginTop: '4px' }}>
-              Ngày nộp: {new Date(selectedApp.createdAt).toLocaleString()}
+              Ngày nộp: {new Date(selectedApp.createdAt).toLocaleString('vi-VN')}
             </div>
             <div
               style={{
@@ -554,7 +554,7 @@ export const ApplicationHistoryPage: React.FC = () => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <StatusBadge status={history.toStatus} />
                     <span style={{ fontSize: '12px', color: '#6b7280' }}>
-                      {new Date(history.createdAt).toLocaleString()}
+                      {new Date(history.createdAt).toLocaleString('vi-VN')}
                     </span>
                   </div>
                   {history.note && (
@@ -579,7 +579,7 @@ export const ApplicationHistoryPage: React.FC = () => {
         <Modal
           isOpen={!!withdrawApp}
           onClose={() => setWithdrawApp(null)}
-          title="Xác nhận rút đơn ứng tuyển (UC11)"
+          title="Xác nhận rút đơn ứng tuyển"
           maxWidth="500px"
         >
           <form onSubmit={(e) => void handleWithdrawSubmit(e)}>
