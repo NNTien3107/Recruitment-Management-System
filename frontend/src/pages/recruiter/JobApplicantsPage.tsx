@@ -231,8 +231,11 @@ const JobApplicantsContent: React.FC<JobApplicantsContentProps> = ({
     try {
       const detail = await applicationApi.getRecruiterApplicationDetail(app.id);
       setSelectedApp(detail);
-    } catch {
-      // Giữ thông tin hiện có từ danh sách nếu gọi chi tiết gặp lỗi tạm thời
+    } catch (err: unknown) {
+      setMessage({
+        type: 'error',
+        text: `Không thể tải chi tiết mới nhất của hồ sơ ứng viên: ${resolveErrorText(err)}`,
+      });
     }
   };
 

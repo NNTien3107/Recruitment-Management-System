@@ -112,8 +112,13 @@ export const ApplicationHistoryPage: React.FC = () => {
     try {
       const detail = await applicationApi.getMyApplicationDetail(app.id);
       setSelectedApp(detail);
-    } catch {
+    } catch (err: unknown) {
       setSelectedApp(app);
+      const msg = err instanceof Error ? err.message : String(err);
+      setMessage({
+        type: 'error',
+        text: `Không thể tải chi tiết mới nhất của đơn ứng tuyển: ${msg}`,
+      });
     }
   };
 

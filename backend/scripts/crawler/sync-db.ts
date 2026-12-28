@@ -139,8 +139,12 @@ export async function syncToDatabase(
   // Tầng 3: Khử trùng lặp Tin tuyển dụng trong Database (theo deterministic UUID hoặc cặp (companyId, title))
   console.log('💼 Đang đồng bộ danh sách Tin tuyển dụng IT vào Database...');
   const existingJobs = await prisma.job.findMany({
-    select: { id: true, companyId: true, title: true },
+    where: { deletedAt: null },
+    select: { id: true, companyId: true, title: true, status: true },
   });
+  const existingJobStatusById = new Map<string, JobStatus>(
+    existingJobs.map((j) => [j.id, j.status]),
+  );
   const dbJobById = new Set<string>(existingJobs.map((j) => j.id));
   const dbJobByCompanyAndTitle = new Map<string, string>(
     existingJobs.map((j) => [`${j.companyId}::${j.title.trim().toLowerCase()}`, j.id]),
@@ -180,6 +184,10 @@ export async function syncToDatabase(
     const matchedJobId = dbJobById.has(j.id) ? j.id : dbJobByCompanyAndTitle.get(compositeKey);
 
     if (matchedJobId) {
+      const existingStatus = existingJobStatusById.get(matchedJobId);
+      if (existingStatus === JobStatus.CLOSED || existingStatus === JobStatus.REJECTED) {
+        continue;
+      }
       jobsToUpdate.push({ id: matchedJobId, job: j });
     } else {
       // Tin mới hoàn toàn -> thêm mới (90% APPROVED, 10% PENDING để test duyệt tin)

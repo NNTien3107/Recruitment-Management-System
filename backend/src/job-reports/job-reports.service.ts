@@ -10,6 +10,7 @@ import { AdminService } from '../admin/admin.service';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { AuditService } from '../audit/audit.service';
 import { buildPaginated } from '../common/utils/pagination';
+import { isVietnamDeadlineActive } from '../common/utils/vietnam-date';
 import { TrustService } from '../companies/trust.service';
 import type { Env } from '../config/env.validation';
 import { NotificationService } from '../notifications/notifications.service';
@@ -70,7 +71,7 @@ export class JobReportsService {
       throw new BadRequestException('Chỉ có thể báo cáo tin tuyển dụng đang hiển thị công khai');
     }
 
-    if (job.deadline && job.deadline.getTime() < Date.now()) {
+    if (!isVietnamDeadlineActive(job.deadline)) {
       throw new BadRequestException('Tin tuyển dụng đã hết hạn, không thể báo cáo');
     }
 

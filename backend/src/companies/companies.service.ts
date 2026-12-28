@@ -10,6 +10,7 @@ import type { AuthUser } from '../auth/types/auth-user';
 import { StorageService } from '../common/storage';
 import { normalizeUploadedFilename } from '../common/utils/file-response';
 import { buildPaginated } from '../common/utils/pagination';
+import { getStartOfVietnamDay } from '../common/utils/vietnam-date';
 import { validateImageFile } from '../common/validators/file-signature.validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCompanyDto } from './dto/create-company.dto';
@@ -99,6 +100,7 @@ export class CompaniesService {
                 where: {
                   status: 'APPROVED',
                   deletedAt: null,
+                  OR: [{ deadline: null }, { deadline: { gte: getStartOfVietnamDay() } }],
                 },
               },
             },
@@ -119,7 +121,7 @@ export class CompaniesService {
           where: {
             status: 'APPROVED',
             deletedAt: null,
-            OR: [{ deadline: null }, { deadline: { gte: new Date() } }],
+            OR: [{ deadline: null }, { deadline: { gte: getStartOfVietnamDay() } }],
           },
           orderBy: { createdAt: 'desc' },
           take: 10,

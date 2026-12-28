@@ -32,7 +32,9 @@ describe('AdminService', () => {
       findMany: jest.fn(),
       count: jest.fn(),
       findUnique: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
     job: {
       findMany: jest.fn(),
@@ -194,7 +196,8 @@ describe('AdminService', () => {
         role: Role.RECRUITER,
         isLocked: false,
       });
-      prisma.user.update.mockResolvedValue({
+      prisma.user.updateMany.mockResolvedValue({ count: 1 });
+      prisma.user.findUniqueOrThrow.mockResolvedValue({
         id: 'user-1',
         email: 'user1@test.com',
         role: Role.RECRUITER,
@@ -202,17 +205,21 @@ describe('AdminService', () => {
       });
       authService.revokeAllUserTokens.mockResolvedValue(undefined);
 
-      const result = await service.lockUser('user-1');
+      const result = await service.lockUser('user-1', 'admin-1');
 
       expect(result.isLocked).toBe(true);
-      expect(prisma.user.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'user-1' },
-          data: { isLocked: true },
-        }),
-      );
+      expect(prisma.user.updateMany).toHaveBeenCalledWith({
+        where: { id: 'user-1', isLocked: false, role: { not: Role.ADMIN } },
+        data: { isLocked: true },
+      });
       expect(authService.revokeAllUserTokens).toHaveBeenCalledTimes(1);
       expect(authService.revokeAllUserTokens).toHaveBeenCalledWith('user-1', prisma);
+      expect(audit.log).toHaveBeenCalledWith({
+        action: AuditAction.USER_LOCKED,
+        actorId: 'admin-1',
+        entityType: 'User',
+        entityId: 'user-1',
+      });
     });
   });
 
@@ -242,22 +249,27 @@ describe('AdminService', () => {
         role: Role.CANDIDATE,
         isLocked: true,
       });
-      prisma.user.update.mockResolvedValue({
+      prisma.user.updateMany.mockResolvedValue({ count: 1 });
+      prisma.user.findUniqueOrThrow.mockResolvedValue({
         id: 'user-1',
         email: 'user1@test.com',
         role: Role.CANDIDATE,
         isLocked: false,
       });
 
-      const result = await service.unlockUser('user-1');
+      const result = await service.unlockUser('user-1', 'admin-1');
 
       expect(result.isLocked).toBe(false);
-      expect(prisma.user.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'user-1' },
-          data: { isLocked: false },
-        }),
-      );
+      expect(prisma.user.updateMany).toHaveBeenCalledWith({
+        where: { id: 'user-1', isLocked: true },
+        data: { isLocked: false },
+      });
+      expect(audit.log).toHaveBeenCalledWith({
+        action: AuditAction.USER_UNLOCKED,
+        actorId: 'admin-1',
+        entityType: 'User',
+        entityId: 'user-1',
+      });
     });
   });
 

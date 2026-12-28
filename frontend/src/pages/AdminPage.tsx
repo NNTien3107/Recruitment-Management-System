@@ -587,6 +587,7 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
                     <button
                       type="button"
                       className="rms-btn rms-btn-outline"
+                      disabled={processingJobId === takingDownJob.id}
                       onClick={() => setTakingDownJob(null)}
                     >
                       Hủy bỏ

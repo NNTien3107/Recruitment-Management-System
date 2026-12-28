@@ -366,7 +366,10 @@ export async function crawlTopDev(store: CrawlStore, targetLimit: number): Promi
         salaryMax: salary.max,
         jobType: mapGenericJobType(cleanTitle, item.job_types_str),
         level: mapGenericJobLevel(cleanTitle, item.job_levels_str),
-        deadline: item.expired_at ? new Date(item.expired_at) : defaultDeadline,
+        deadline:
+          item.expired_at && !Number.isNaN(new Date(item.expired_at).getTime())
+            ? new Date(item.expired_at)
+            : defaultDeadline,
         createdAt: parseTopDevDate(item.published?.date),
       });
     }

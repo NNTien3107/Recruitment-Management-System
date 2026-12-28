@@ -41,14 +41,14 @@ export class AdminController {
   @ApiOperation({
     summary: 'Khóa tài khoản người dùng và thu hồi toàn bộ refresh token (UC22, FR-32, BR-06)',
   })
-  lockUser(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.lockUser(id);
+  lockUser(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') adminId: string) {
+    return this.adminService.lockUser(id, adminId);
   }
 
   @Patch('users/:id/unlock')
   @ApiOperation({ summary: 'Mở khóa tài khoản người dùng (UC22, FR-32)' })
-  unlockUser(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.unlockUser(id);
+  unlockUser(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('id') adminId: string) {
+    return this.adminService.unlockUser(id, adminId);
   }
 
   @Get('jobs')

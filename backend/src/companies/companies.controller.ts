@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Role } from '@prisma/client';
 import type { Response } from 'express';
 import { Auth } from '../auth/decorators/auth.decorator';
@@ -46,6 +47,7 @@ export class CompaniesController {
 
   @Post('logo')
   @Auth(Role.RECRUITER, Role.ADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({ summary: 'Tải lên ảnh logo công ty (PNG/JPEG/WebP/GIF <= 2MB)' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({

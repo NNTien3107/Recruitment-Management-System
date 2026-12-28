@@ -47,15 +47,17 @@ export class ApplicationsService {
    * - CV phải thuộc sở hữu của chính ứng viên đó.
    */
   async apply(candidateId: string, dto: CreateApplicationDto) {
-    // 1. Kiểm tra CV có tồn tại và thuộc về ứng viên đang đăng nhập không
-    const cv = await this.prisma.cv.findUnique({ where: { id: dto.cvId } });
-    if (!cv || cv.candidateId !== candidateId) {
-      throw new BadRequestException('CV được chọn không tồn tại hoặc không thuộc sở hữu của bạn');
-    }
-
-    // 2. M2: Khóa hàng Job và kiểm tra toàn bộ điều kiện (BR-03, BR-02) ngay trong cùng Transaction
+    // M2: Khóa hàng Job và kiểm tra toàn bộ điều kiện (CV, BR-03, BR-02) ngay trong cùng Transaction
     try {
       return await this.prisma.$transaction(async (tx) => {
+        // 1. Kiểm tra CV có tồn tại và thuộc về ứng viên đang đăng nhập không
+        const cv = await tx.cv.findUnique({ where: { id: dto.cvId } });
+        if (!cv || cv.candidateId !== candidateId) {
+          throw new BadRequestException(
+            'CV được chọn không tồn tại hoặc không thuộc sở hữu của bạn',
+          );
+        }
+
         await tx.$queryRaw`SELECT "id" FROM "jobs" WHERE "id" = ${dto.jobId} FOR SHARE`;
 
         const job = await tx.job.findUnique({ where: { id: dto.jobId } });

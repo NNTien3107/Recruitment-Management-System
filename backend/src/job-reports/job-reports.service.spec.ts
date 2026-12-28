@@ -259,7 +259,7 @@ describe('JobReportsService', () => {
     it('từ chối báo cáo khi tin đã hết hạn nộp hồ sơ', async () => {
       mockPrisma.job.findFirst.mockResolvedValue({
         ...baseApprovedJob,
-        deadline: new Date(Date.now() - 60_000),
+        deadline: new Date(Date.now() - 2 * 86_400_000),
       });
 
       await expect(
