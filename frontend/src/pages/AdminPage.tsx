@@ -694,7 +694,7 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
                       </div>
 
                       <div className="rms-job-card-actions">
-                        {job.status === 'PENDING' && (
+                        {job.status === 'PENDING' && !job.hiddenByReportsAt && (
                           <>
                             <button
                               type="button"
@@ -712,17 +712,15 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
                             >
                               ❌ Từ chối
                             </button>
-                            {job.hiddenByReportsAt && (
-                              <button
-                                type="button"
-                                className="rms-btn rms-btn-danger rms-btn-sm"
-                                disabled={processingJobId === job.id}
-                                onClick={() => handleOpenTakedownModal(job)}
-                              >
-                                🚫 Gỡ tin
-                              </button>
-                            )}
                           </>
+                        )}
+                        {job.status === 'PENDING' && job.hiddenByReportsAt && (
+                          <AppLink
+                            to="/admin/reports"
+                            className="rms-btn rms-btn-primary rms-btn-sm"
+                          >
+                            Xử lý báo cáo vi phạm
+                          </AppLink>
                         )}
                         {job.status === 'APPROVED' && (
                           <>

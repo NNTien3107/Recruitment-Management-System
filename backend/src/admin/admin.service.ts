@@ -283,6 +283,9 @@ export class AdminService {
   async approveJob(id: string, actorId?: string) {
     const job = await this.findJobById(id);
 
+    if (job.hiddenByReportsAt) {
+      throw new ConflictException('Tin đang bị ẩn. Vui lòng xử lý trong mục Báo cáo vi phạm.');
+    }
     if (job.status !== JobStatus.PENDING) {
       throw new BadRequestException(
         `Chỉ có thể duyệt tin đang ở trạng thái PENDING (trạng thái hiện tại: ${job.status})`,
@@ -292,7 +295,7 @@ export class AdminService {
     try {
       const { updatedJob, trustResult } = await this.prisma.$transaction(async (tx) => {
         const updated = await tx.job.update({
-          where: { id, status: JobStatus.PENDING, deletedAt: null },
+          where: { id, status: JobStatus.PENDING, deletedAt: null, hiddenByReportsAt: null },
           data: {
             status: JobStatus.APPROVED,
             approvedAt: new Date(),
@@ -357,6 +360,9 @@ export class AdminService {
   async rejectJob(id: string, dto: RejectJobDto, actorId?: string) {
     const job = await this.findJobById(id);
 
+    if (job.hiddenByReportsAt) {
+      throw new ConflictException('Tin đang bị ẩn. Vui lòng xử lý trong mục Báo cáo vi phạm.');
+    }
     if (job.status !== JobStatus.PENDING) {
       throw new BadRequestException(
         `Chỉ có thể từ chối tin đang ở trạng thái PENDING (trạng thái hiện tại: ${job.status})`,
@@ -372,7 +378,7 @@ export class AdminService {
         const wasTrusted = Boolean(company?.isTrusted ?? job.company?.isTrusted);
 
         const updated = await tx.job.update({
-          where: { id, status: JobStatus.PENDING, deletedAt: null },
+          where: { id, status: JobStatus.PENDING, deletedAt: null, hiddenByReportsAt: null },
           data: {
             status: JobStatus.REJECTED,
             rejectReason: dto.reason,

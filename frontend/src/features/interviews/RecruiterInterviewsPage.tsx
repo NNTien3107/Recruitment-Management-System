@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '../../components/ui/Button';
 import { Pagination } from '../../components/ui/Pagination';
 import { Select } from '../../components/ui/Select';
@@ -31,7 +31,6 @@ const statusLabels: Record<ApplicationStatus, string> = {
 const schedulableStatuses: ReadonlySet<ApplicationStatus> = new Set([
   'REVIEWING',
   'INTERVIEW_SCHEDULED',
-  'OFFERED',
 ]);
 
 const localDate = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -170,7 +169,19 @@ function ApplicationInterviews({
     queryKey,
     queryFn: ({ signal }) => fetchInterviews(application.id, signal),
   });
-  const canSchedule = schedulableStatuses.has(application.status);
+  const canCreate = schedulableStatuses.has(application.status);
+  const canEdit = canCreate || application.status === 'OFFERED';
+  const [now, setNow] = useState(() => Date.now());
+  // Re-evaluate actions when the next interview starts, even if the screen stays open.
+  useEffect(() => {
+    const next = schedules.data?.find(
+      (item) => !item.cancelledAt && Date.parse(item.scheduledAt) > now,
+    );
+    if (!next) return;
+    const delay = Math.min(Date.parse(next.scheduledAt) - Date.now(), 2_147_483_647);
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, delay));
+    return () => window.clearTimeout(timer);
+  }, [schedules.data, now]);
   const mutation = useMutation({
     mutationFn: (
       request:
@@ -207,11 +218,11 @@ function ApplicationInterviews({
           </h2>
           <p className="text-sm text-gray-600">{statusLabels[application.status]}</p>
         </div>
-        {canSchedule && schedules.isSuccess && !action && (
+        {canCreate && schedules.isSuccess && !action && (
           <Button onClick={() => selectAction({ type: 'create' })}>Tạo lịch</Button>
         )}
       </div>
-      {!canSchedule && (
+      {!canEdit && (
         <p className="text-sm text-gray-600">
           Bạn có thể đặt hoặc đổi lịch khi hồ sơ đã được xem xét và chưa kết thúc.
         </p>
@@ -244,9 +255,9 @@ function ApplicationInterviews({
                   <span className="text-sm font-medium text-red-700">Đã hủy</span>
                 )}
               </div>
-              {!interview.cancelledAt && (
+              {!interview.cancelledAt && Date.parse(interview.scheduledAt) > now && (
                 <div className="flex gap-2">
-                  {canSchedule && (
+                  {canEdit && (
                     <Button
                       size="sm"
                       variant="secondary"
