@@ -366,6 +366,8 @@ describe('ApplicationsService', () => {
       });
       mockPrisma.interview.updateManyAndReturn.mockResolvedValue([
         {
+          id: 'meeting',
+          updatedAt: futureDate,
           scheduledAt: futureDate,
           location: 'Google Meet',
         },
@@ -389,13 +391,15 @@ describe('ApplicationsService', () => {
           scheduledAt: { gt: expect.any(Date) },
         },
         data: { cancelledAt: expect.any(Date) },
-        select: { scheduledAt: true, location: true },
+        select: { id: true, updatedAt: true, scheduledAt: true, location: true },
       });
       expect(mockNotificationService.notify).toHaveBeenCalledWith(
         'cand-1',
         'INTERVIEW_CANCELLED',
         {
           jobTitle: 'NodeJS Developer',
+          interviewId: 'meeting',
+          interviewUpdatedAt: futureDate.toISOString(),
           scheduledAt: futureDate.toISOString(),
           location: 'Google Meet',
         },
@@ -671,6 +675,8 @@ describe('ApplicationsService', () => {
 
       mockPrisma.interview.updateManyAndReturn.mockResolvedValue([
         {
+          id: 'meeting',
+          updatedAt: futureInterviewDate,
           scheduledAt: futureInterviewDate,
           location: 'Tầng 5, Tòa nhà ABC',
         },
@@ -711,13 +717,15 @@ describe('ApplicationsService', () => {
           scheduledAt: { gt: expect.any(Date) },
         },
         data: { cancelledAt: expect.any(Date) },
-        select: { scheduledAt: true, location: true },
+        select: { id: true, updatedAt: true, scheduledAt: true, location: true },
       });
       expect(mockNotificationService.notify).toHaveBeenCalledWith(
         candidateId,
         'INTERVIEW_CANCELLED',
         {
           jobTitle: 'Frontend Engineer',
+          interviewId: 'meeting',
+          interviewUpdatedAt: futureInterviewDate.toISOString(),
           scheduledAt: futureInterviewDate.toISOString(),
           location: 'Tầng 5, Tòa nhà ABC',
         },

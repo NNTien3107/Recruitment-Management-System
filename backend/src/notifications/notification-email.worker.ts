@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { PrismaService } from '../prisma/prisma.service';
 import { renderEmail } from './email-template';
 import { MailService } from './mail.service';
-import { recipientRole } from './notification-events';
+import { type NotificationEvent, recipientRole } from './notification-events';
 import { readNotificationEvent } from './notifications.service';
 
 const pollIntervalMs = 5_000;
@@ -42,6 +42,29 @@ export class NotificationEmailWorker implements OnModuleInit, OnModuleDestroy {
     await this.active;
   }
 
+  private async isObsoleteInvitation(event: NotificationEvent, userId: string) {
+    if (event.type !== 'INTERVIEW_SCHEDULED' && event.type !== 'INTERVIEW_RESCHEDULED') {
+      return false;
+    }
+    const { interviewId, interviewUpdatedAt, scheduledAt, location, jobTitle } = event.payload;
+    const time = new Date(scheduledAt);
+    if (!Number.isFinite(time.getTime()) || time.getTime() <= Date.now()) return true;
+
+    // Validate after claiming the row, including retries and invitations queued before this change.
+    const current = await this.prisma.interview.findFirst({
+      where: {
+        ...(interviewId ? { id: interviewId } : {}),
+        ...(interviewUpdatedAt ? { updatedAt: new Date(interviewUpdatedAt) } : {}),
+        application: { candidateId: userId, ...(!interviewId && { job: { title: jobTitle } }) },
+        scheduledAt: time,
+        location,
+        cancelledAt: null,
+      },
+      select: { id: true },
+    });
+    return !current;
+  }
+
   async deliverPending() {
     const pending = await this.prisma.notification.findMany({
       where: {
@@ -51,6 +74,7 @@ export class NotificationEmailWorker implements OnModuleInit, OnModuleDestroy {
       },
       select: {
         id: true,
+        userId: true,
         type: true,
         payload: true,
         emailAttempts: true,
@@ -82,7 +106,16 @@ export class NotificationEmailWorker implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       try {
-        const email = renderEmail(user.fullName, readNotificationEvent(type, payload));
+        const event = readNotificationEvent(type, payload);
+        if (await this.isObsoleteInvitation(event, notification.userId)) {
+          // Preserve inbox history without recording a successful delivery.
+          await this.prisma.notification.updateMany({
+            where,
+            data: { emailNextAttemptAt: null },
+          });
+          continue;
+        }
+        const email = renderEmail(user.fullName, event);
         await this.mail.send(user.email, email.subject, email.text);
       } catch (error: unknown) {
         const attempt = emailAttempts + 1;

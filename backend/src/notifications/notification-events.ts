@@ -63,6 +63,9 @@ export type NotificationEvents = {
 };
 
 type InterviewEvent = {
+  // Older queued notifications have only the title, time and location.
+  interviewId?: string;
+  interviewUpdatedAt?: string;
   jobTitle: string;
   scheduledAt: string;
   location: string;

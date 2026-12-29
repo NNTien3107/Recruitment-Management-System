@@ -326,6 +326,25 @@ describe('AdminService', () => {
     });
   });
 
+  it.each(['approve', 'reject'])(
+    'blocks ordinary %s for an automatically hidden job',
+    async (action) => {
+      prisma.job.findFirst.mockResolvedValue({
+        id: 'job-1',
+        status: JobStatus.PENDING,
+        hiddenByReportsAt: new Date(),
+        _count: { reports: 3 },
+      });
+      const result =
+        action === 'approve'
+          ? service.approveJob('job-1')
+          : service.rejectJob('job-1', { reason: 'Reported content' });
+      await expect(result).rejects.toMatchObject({ status: 409 });
+      expect(prisma.job.update).not.toHaveBeenCalled();
+      expect(trustService.evaluate).not.toHaveBeenCalled();
+    },
+  );
+
   describe('approveJob (UC23, FR-33, BR-11)', () => {
     it('báo lỗi 404 khi tin không tồn tại', async () => {
       prisma.job.findFirst.mockResolvedValue(null);

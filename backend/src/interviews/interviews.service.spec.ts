@@ -17,7 +17,10 @@ describe(InterviewsService.name, () => {
   const findMany = jest.fn();
   const count = jest.fn();
   const notify = jest.fn();
-  const tx = { application: { findUnique }, interview: { findFirst, create } };
+  const tx = {
+    application: { findUnique },
+    interview: { findFirst, create, findUnique: jest.fn(), update: jest.fn() },
+  };
   const prisma = {
     interview: { findMany, count },
     $transaction: (action: ((client: typeof tx) => Promise<unknown>) | Promise<unknown>[]) =>
@@ -31,7 +34,12 @@ describe(InterviewsService.name, () => {
     jest.useFakeTimers().setSystemTime(new Date('2035-05-01T00:00:00Z'));
     findUnique.mockResolvedValue(application);
     findFirst.mockResolvedValue(null);
-    create.mockResolvedValue({ scheduledAt: new Date(scheduledAt), location: dto.location });
+    create.mockResolvedValue({
+      id: 'meeting',
+      updatedAt: new Date(),
+      scheduledAt: new Date(scheduledAt),
+      location: dto.location,
+    });
   });
 
   afterEach(() => jest.useRealTimers());
@@ -67,7 +75,7 @@ describe(InterviewsService.name, () => {
     });
   });
 
-  it.each(['APPLIED', 'ACCEPTED', 'REJECTED', 'WITHDRAWN'])(
+  it.each(['APPLIED', 'OFFERED', 'ACCEPTED', 'REJECTED', 'WITHDRAWN'])(
     'rejects interview creation for %s and leaves the email queue untouched',
     async (status) => {
       findUnique.mockResolvedValue({ ...application, status });
@@ -89,6 +97,40 @@ describe(InterviewsService.name, () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it.each([15, 59, 60])(
+    'checks other active interviews when moving to a slot %i minutes away',
+    async (minutes) => {
+      const other = new Date(new Date(scheduledAt).getTime() - minutes * 60_000);
+      const current = {
+        id: 'meeting',
+        scheduledAt: new Date('2035-06-02T08:00:00Z'),
+        location: dto.location,
+      };
+      tx.interview.findUnique.mockResolvedValue(current);
+      tx.interview.update.mockResolvedValue({
+        ...current,
+        updatedAt: new Date(),
+        scheduledAt: new Date(scheduledAt),
+      });
+      findFirst.mockImplementation(
+        ({ where }: { where: { scheduledAt: { gt: Date; lt: Date } } }) =>
+          other > where.scheduledAt.gt && other < where.scheduledAt.lt ? { id: 'other' } : null,
+      );
+      const result = service.reschedule('application', current.id, 'recruiter', dto);
+      if (minutes < 60) {
+        await expect(result).rejects.toMatchObject({ status: 409 });
+        expect(tx.interview.update).not.toHaveBeenCalled();
+        expect(notify).not.toHaveBeenCalled();
+      } else {
+        await expect(result).resolves.toMatchObject({ id: current.id });
+        expect(notify).toHaveBeenCalledTimes(1);
+      }
+      expect(findFirst.mock.calls[0]).toMatchObject([
+        { where: { applicationId: 'application', cancelledAt: null, id: { not: current.id } } },
+      ]);
+    },
+  );
+
   it('queues a UTC invitation within the interview transaction', async () => {
     await service.create('application', 'recruiter', dto);
 
@@ -96,6 +138,8 @@ describe(InterviewsService.name, () => {
       'candidate',
       'INTERVIEW_SCHEDULED',
       {
+        interviewId: 'meeting',
+        interviewUpdatedAt: new Date().toISOString(),
         jobTitle: 'Developer',
         scheduledAt: '2035-06-01T08:00:00.000Z',
         location: dto.location,
