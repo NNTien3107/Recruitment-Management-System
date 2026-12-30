@@ -44,6 +44,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
           message = 'Không thể thực hiện vì dữ liệu đang được liên kết';
           error = 'Conflict';
           break;
+        case 'P2000': // dữ liệu vượt độ dài cột
+        case 'P2023': // định dạng ID không hợp lệ
+          statusCode = HttpStatus.BAD_REQUEST;
+          message = 'Dữ liệu đầu vào không hợp lệ';
+          error = 'Bad Request';
+          break;
         case 'P2025': // không tìm thấy bản ghi
           statusCode = HttpStatus.NOT_FOUND;
           message = 'Không tìm thấy dữ liệu';
@@ -54,7 +60,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     if (statusCode >= 500) {
       this.logger.error(
-        `${req.method} ${req.url}`,
+        `${req.method} ${req.path}`,
         exception instanceof Error ? exception.stack : String(exception),
       );
     }
@@ -68,7 +74,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       statusCode,
       message,
       error,
-      path: req.url,
+      path: req.path,
       timestamp: new Date().toISOString(),
     });
   }

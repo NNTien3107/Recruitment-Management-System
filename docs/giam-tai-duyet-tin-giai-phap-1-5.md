@@ -153,7 +153,7 @@ Admin xem hàng đợi báo cáo, gom theo tin (mỗi dòng là một tin, kèm 
 
 ### 5.3 Phòng chống lạm dụng
 - Chỉ Candidate đã đăng nhập, mỗi người một báo cáo trên một tin.
-- Rate limit `POST /jobs/:id/report` (ví dụ 10 lần/giờ/người) bằng `ThrottlerGuard` đã có sẵn.
+- Rate limit `POST /api/jobs/:id/report` (ví dụ 10 lần/giờ/người) bằng `ThrottlerGuard` đã có sẵn.
 - Ngưỡng 3 người khác nhau, và hậu quả chỉ là tin quay về `PENDING` (không bị từ chối ngay), nên báo cáo ác ý không làm hại công ty vĩnh viễn: Admin vẫn là người quyết định cuối.
 - Hạn chế đã biết: một người đã báo cáo tin nào thì không thể báo cáo lại tin đó, kể cả khi báo cáo cũ đã được xử lý.
 
@@ -225,7 +225,7 @@ Ghi chú migration:
 - Gộp **toàn bộ** giá trị enum mới (kể cả `NotificationType`) vào **một** migration, chốt ngay từ đầu tuần 1, vì thêm giá trị enum trong PostgreSQL cần cẩn thận khi có migration sau chạy tiếp.
 - Backfill: các tin đang `APPROVED` hoặc `CLOSED` đã từng được duyệt trước đây gán `approvalSource = ADMIN`. Nếu không backfill, các công ty cũ sẽ không bao giờ đủ "3 tin sạch".
 - Cần cập nhật `renderNotificationEmail` để có nội dung email tiếng Việt cho 5 loại thông báo mới.
-- ERD thêm bảng `job_reports`, tổng cộng 11 bảng (cập nhật bảng quan hệ 5.3 trong tài liệu phân tích): `jobs 1—N job_reports`, `users 1—N job_reports` (người báo cáo), `users 1—N job_reports` (người xử lý).
+- ERD thêm bảng `job_reports`, tổng cộng **12 bảng** (gồm cả `audit_logs`): `jobs 1—N job_reports`, `users 1—N job_reports` (người báo cáo), `users 1—N job_reports` (người xử lý).
 
 ---
 
@@ -242,7 +242,7 @@ Ghi chú migration:
 | `PATCH /api/admin/companies/:id/untrust` | `@Auth(ADMIN)` | Tắt tin cậy bằng tay (`isTrusted = false`, `trustLocked = true`). |
 
 Thay đổi ở endpoint hiện có:
-- `POST /api/jobs`, `PATCH /api/jobs/:id` (UC14): thêm nhánh BR-09.
+- `POST /api/jobs`, `PATCH /api/jobs/:id`, `PATCH /api/jobs/:id/submit` (UC14): thêm nhánh BR-09.
 - `PATCH /api/admin/jobs/:id/approve` (UC23): đặt `approvalSource = ADMIN`, gọi `TrustService.evaluate`.
 - `PATCH /api/admin/jobs/:id/reject` (UC23): tăng `violationCount`, đặt `isTrusted = false`.
 - `GET /api/admin/jobs`: trả thêm `approvalSource`, `hiddenByReportsAt`, số báo cáo `OPEN`.
@@ -293,7 +293,7 @@ Các endpoint `takedown` và `resolve (TAKEDOWN)` dùng chung một hàm service
 | Người | Việc | Ngày |
 |---|---|---|
 | **Nam** (Jobs, Admin) | Migration (gộp mọi enum mới), `TrustService`, nhánh BR-09 trong `JobsService`, sửa `approve`/`reject`, endpoint `takedown`, `trust`, `untrust`, trang Admin Jobs và Companies | 1–6 |
-| **Oanh** (Candidate) | Module `job-reports` (`POST /jobs/:id/report`, BR-10), `GET /admin/reports`, `resolve`, nút Báo cáo ở trang chi tiết, trang Admin Reports | 3–8 |
+| **Oanh** (Candidate) | Module `job-reports` (`POST /api/jobs/:id/report`, BR-10), `GET /api/admin/reports`, `resolve`, nút Báo cáo ở trang chi tiết, trang Admin Reports | 3–8 |
 | **Thành** (Notification) | 5 loại `NotificationType` mới và template email, kiểm tra worker gửi đúng | 5–8 |
 | **Tiến** (Auth, hạ tầng) | Audit log cho tự động duyệt, gỡ tin, thay đổi tin cậy; rate limit endpoint báo cáo; test phân quyền chéo các endpoint mới | 6–10 |
 | **Cả nhóm** | Test BR-09/10/11, cập nhật tài liệu và biểu đồ, demo | 10–14 |

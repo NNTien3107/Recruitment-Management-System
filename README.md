@@ -44,7 +44,7 @@ MVP ban đầu gồm **21 use case trong 27 use case cốt lõi**:
 
 Các use case mở rộng đã được triển khai gồm rút đơn, thông báo in-app, dashboard Recruiter/Admin, audit log, ứng viên xem lịch phỏng vấn, cùng tính năng công ty tin cậy và báo cáo tin vi phạm (UC28–29).
 
-**Chưa triển khai:** đặt lại mật khẩu, xác thực email và lưu việc làm yêu thích (FR-06, FR-07, FR-16; các yêu cầu tùy chọn). Logo công ty hiện nhập bằng URL; chưa hỗ trợ tải ảnh trực tiếp lên.
+**Chưa triển khai:** đặt lại mật khẩu, xác thực email và lưu việc làm yêu thích (FR-06, FR-07, FR-16; các yêu cầu tùy chọn). Logo công ty hỗ trợ cả nhập URL (`http`/`https`) lẫn tải ảnh trực tiếp qua `StorageService` (PNG/JPEG/WebP/GIF ≤ 2 MB).
 
 ## Công nghệ sử dụng
 
@@ -68,12 +68,14 @@ Cố ý không dùng microservices, Redis, message queue, GraphQL, Kubernetes v�
 ```text
 .
 ├── backend/
-│   ├── prisma/              # Prisma schema và migrations
+│   ├── prisma/              # Prisma schema (12 bảng, 9 enum) và 12 migrations
 │   ├── scripts/             # Công cụ crawl/đồng bộ tin tuyển dụng
 │   ├── src/                 # NestJS modules và ứng dụng backend
-│   └── test/                # E2E tests
+│   └── test/                # E2E tests (smoke test GET /health)
 ├── frontend/
 │   ├── public/
+│   ├── nginx.conf           # Cấu hình Nginx cho stage production
+│   ├── Dockerfile           # Multi-stage: development (Vite) & production (Nginx)
 │   └── src/                 # React app: api, components, features, pages
 ├── docs/                    # Đặc tả, hướng dẫn, phân công và báo cáo
 ├── .github/workflows/       # GitHub Actions CI
@@ -135,7 +137,7 @@ npm run dev
 |---------|-----|
 | Frontend | http://localhost:5173 |
 | Backend API | http://localhost:3000 |
-| Swagger | http://localhost:3000/api/docs |
+| Swagger | http://localhost:3000/api/docs *(chỉ bật ngoài `production`)* |
 | Health check | http://localhost:3000/health |
 
 ## Biến môi trường
@@ -145,9 +147,11 @@ Khi chạy toàn bộ bằng Docker, sao chép `.env.example` ở thư mục g�
 | Biến | Ý nghĩa |
 |------|---------|
 | `DATABASE_URL` | Chuỗi kết nối PostgreSQL |
-| `JWT_ACCESS_SECRET` | Khóa ký access token |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Cấu hình email (Mailtrap khi dev) |
+| `JWT_ACCESS_SECRET` | Khóa ký access token (tối thiểu 32 ký tự) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Cấu hình email (Mailtrap khi dev; `SMTP_FROM` bắt buộc khi bật SMTP) |
 | `CORS_ORIGINS` | Danh sách origin frontend được phép gọi API, phân tách bằng dấu phẩy |
+| `TRUST_PROXY` | Bật `true` khi chạy sau reverse proxy (Nginx, Cloudflare...) |
+| `STORAGE_DIR` | Thư mục lưu trữ file cục bộ (mặc định `uploads`) |
 | `TRUST_CLEAN_JOB_THRESHOLD` | Số tin sạch tối thiểu để tự cấp trạng thái công ty tin cậy |
 | `REPORT_AUTO_HIDE_THRESHOLD` | Số báo cáo mở cần có để tự ẩn tin |
 
@@ -179,7 +183,14 @@ npm run test               # test (Vitest)
 
 ## API Docs
 
-Khi backend đang chạy, truy cập Swagger tại `/api/docs` để xem toàn bộ endpoint và thử trực tiếp.
+Khi backend đang chạy ngoài môi trường `production`, truy cập Swagger tại `/api/docs` để xem toàn bộ endpoint và thử trực tiếp.
+
+## Kiểm thử & CI
+
+GitHub Actions (`.github/workflows/ci.yml`) chạy 3 job cho mỗi push/PR: `backend-ci` (lint, unit test, build), `backend-e2e` (PostgreSQL 16 + `prisma migrate deploy` + `npm run test:e2e`), và `frontend-ci` (lint, test, build).
+
+- **Backend unit tests (Jest):** 26 suites / 304 tests.
+- **Frontend tests (Vitest):** 14 files / 47 tests.
 
 ## Quy tắc nghiệp vụ
 
@@ -191,7 +202,7 @@ Khi backend đang chạy, truy cập Swagger tại `/api/docs` để xem toàn b
 | BR-04 | Recruiter phải có thông tin công ty trước khi đăng tin |
 | BR-05 | Không xóa cứng tin đã có đơn ứng tuyển (soft delete hoặc đóng tin) |
 | BR-06 | Tài khoản bị khóa: mọi refresh token bị vô hiệu |
-| BR-07 | Chỉ tạo lịch phỏng vấn khi đơn từ REVIEWING trở đi và chưa ở trạng thái cuối |
+| BR-07 | Chỉ tạo lịch phỏng vấn khi đơn ở `REVIEWING` hoặc `INTERVIEW_SCHEDULED` (không ở `APPLIED`, `OFFERED` hoặc trạng thái kết thúc); các lịch active cách nhau tối thiểu 60 phút |
 | BR-08 | Sửa nội dung quan trọng của tin đã APPROVED thì quay về PENDING để duyệt lại, trừ công ty tin cậy theo BR-09 |
 | BR-09 | Tin của công ty tin cậy được tự động duyệt khi gửi duyệt hoặc sửa nội dung quan trọng |
 | BR-10 | Đủ ngưỡng báo cáo mở từ các ứng viên khác nhau thì tin tự ẩn để Admin xem xét |
@@ -218,7 +229,9 @@ Quy trình Git tham khảo [TEAM_GUIDE_1.md](./docs/TEAM_GUIDE_1.md) (tài liệ
 
 ## Tài liệu liên quan
 
+- [TÀI_LIỆU_TỔNG_HỢP_DỰ_ÁN.md](./docs/T%C3%80I_LI%E1%BB%86U_T%E1%BB%94NG_H%E1%BB%A2P_D%E1%BB%B0_%C3%81N.md): tổng quan, Tech Stack, Use Case (UC01–29), FR, Business Rules và phân công nhiệm vụ
+- [Bieu-do-va-API-tin-cay-bao-cao.md](./docs/Bieu-do-va-API-tin-cay-bao-cao.md): biểu đồ và đặc tả API cơ chế công ty tin cậy & báo cáo vi phạm
+- [giam-tai-duyet-tin-giai-phap-1-5.md](./docs/giam-tai-duyet-tin-giai-phap-1-5.md): thiết kế giải pháp giảm tải duyệt tin
+- [NOTIFICATIONS.md](./docs/NOTIFICATIONS.md): kiến trúc thông báo email & in-app
+- [Kich-ban-demo-tin-cay-bao-cao.md](./docs/Kich-ban-demo-tin-cay-bao-cao.md): kịch bản demo luồng tin cậy & báo cáo
 - [TEAM_GUIDE_1.md](./docs/TEAM_GUIDE_1.md): tài liệu bàn giao ban đầu, quy ước code và quy tắc Git
-- [Usecase & FR.md](./docs/Usecase%20%26%20FR.md): use case, yêu cầu chức năng và business rules
-- [Tech Stack.md](./docs/Tech%20Stack.md): công nghệ sử dụng
-- [Tổng quan dự án.md](./docs/T%E1%BB%95ng%20quan%20d%E1%BB%B1%20%C3%A1n.md): tổng quan và vai trò người dùng

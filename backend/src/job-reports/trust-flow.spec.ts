@@ -137,6 +137,30 @@ describe('Trust & Report Flow (BR-09, BR-10, BR-11)', () => {
         companyState = { ...companyState, ...data };
         return { ...companyState };
       }),
+      updateMany: jest.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: {
+            id?: string;
+            isTrusted?: boolean;
+            trustLocked?: boolean;
+            violationCount?: number;
+          };
+          data: Partial<CompanyRecord>;
+        }) => {
+          const matches =
+            (where.id === undefined || companyState.id === where.id) &&
+            (where.isTrusted === undefined || companyState.isTrusted === where.isTrusted) &&
+            (where.trustLocked === undefined || companyState.trustLocked === where.trustLocked) &&
+            (where.violationCount === undefined ||
+              companyState.violationCount === where.violationCount);
+          if (!matches) return { count: 0 };
+          companyState = { ...companyState, ...data };
+          return { count: 1 };
+        },
+      ),
     },
     job: {
       findUnique: jest.fn(({ where }: { where: { id: string } }) => {
@@ -197,15 +221,29 @@ describe('Trust & Report Flow (BR-09, BR-10, BR-11)', () => {
           where,
           data,
         }: {
-          where: { id?: string; status?: JobStatus; deletedAt?: Date | null };
+          where: {
+            id?: string;
+            status?: JobStatus | { in?: JobStatus[] };
+            deletedAt?: Date | null;
+            hiddenByReportsAt?: null | { not: null };
+          };
           data: Partial<JobRecord>;
         }) => {
           let count = 0;
           jobsState = jobsState.map((j) => {
             const matchId = !where.id || j.id === where.id;
-            const matchStatus = !where.status || j.status === where.status;
+            const matchStatus =
+              !where.status ||
+              (typeof where.status === 'string'
+                ? j.status === where.status
+                : !where.status.in || where.status.in.includes(j.status));
             const matchDeleted = where.deletedAt === undefined || j.deletedAt === where.deletedAt;
-            if (matchId && matchStatus && matchDeleted) {
+            const matchHidden =
+              where.hiddenByReportsAt === undefined ||
+              (where.hiddenByReportsAt === null
+                ? j.hiddenByReportsAt === null
+                : j.hiddenByReportsAt !== null);
+            if (matchId && matchStatus && matchDeleted && matchHidden) {
               count++;
               return { ...j, ...data, updatedAt: new Date() };
             }
@@ -221,6 +259,7 @@ describe('Trust & Report Flow (BR-09, BR-10, BR-11)', () => {
           where: {
             companyId?: string;
             deletedAt?: Date | null;
+            hiddenByReportsAt?: null;
             approvalSource?: ApprovalSource;
             status?: { in?: JobStatus[] };
           };
@@ -228,6 +267,7 @@ describe('Trust & Report Flow (BR-09, BR-10, BR-11)', () => {
           return jobsState.filter((j) => {
             if (where.companyId && j.companyId !== where.companyId) return false;
             if (where.deletedAt === null && j.deletedAt !== null) return false;
+            if (where.hiddenByReportsAt === null && j.hiddenByReportsAt !== null) return false;
             if (where.approvalSource && j.approvalSource !== where.approvalSource) return false;
             if (where.status?.in && !where.status.in.includes(j.status)) return false;
             return true;

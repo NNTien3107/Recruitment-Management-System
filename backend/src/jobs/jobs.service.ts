@@ -10,12 +10,17 @@ import {
   ApprovalSource,
   JobStatus,
   NotificationType,
+  ReportStatus,
   Prisma,
 } from '@prisma/client';
 import { AuditAction, AuditEntity } from '../audit/audit.constants';
 import { AuditService } from '../audit/audit.service';
 import { buildPaginated } from '../common/utils/pagination';
-import { getStartOfVietnamDay } from '../common/utils/vietnam-date';
+import {
+  getStartOfVietnamDay,
+  getVietnamDateString,
+  isVietnamDeadlineActive,
+} from '../common/utils/vietnam-date';
 import { NotificationService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateJobDto } from './dto/create-job.dto';
@@ -65,43 +70,54 @@ export class JobsService {
     const isAutoApproved = initialStatus === JobStatus.PENDING && Boolean(company.isTrusted);
     const resolvedStatus = isAutoApproved ? JobStatus.APPROVED : initialStatus;
 
-    const createdJob = await this.prisma.job.create({
-      data: {
-        companyId: company.id,
-        title: dto.title,
-        description: dto.description,
-        requirements: dto.requirements,
-        benefits: dto.benefits,
-        location: dto.location,
-        skills: dto.skills,
-        salaryMin: dto.salaryMin,
-        salaryMax: dto.salaryMax,
-        jobType: dto.jobType,
-        level: dto.level,
-        status: resolvedStatus,
-        ...(isAutoApproved && {
-          approvedAt: new Date(),
-          approvalSource: ApprovalSource.AUTO_TRUSTED,
-        }),
-        deadline: dto.deadline,
-      },
-      include: {
-        company: {
-          select: {
-            id: true,
-            name: true,
-            logoUrl: true,
-            address: true,
+    const createdJob = await this.prisma.$transaction(async (tx) => {
+      const createdJob = await tx.job.create({
+        data: {
+          companyId: company.id,
+          title: dto.title,
+          description: dto.description,
+          requirements: dto.requirements,
+          benefits: dto.benefits,
+          location: dto.location,
+          skills: dto.skills,
+          salaryMin: dto.salaryMin,
+          salaryMax: dto.salaryMax,
+          jobType: dto.jobType,
+          level: dto.level,
+          status: resolvedStatus,
+          ...(isAutoApproved && {
+            approvedAt: new Date(),
+            approvalSource: ApprovalSource.AUTO_TRUSTED,
+          }),
+          deadline: dto.deadline,
+        },
+        include: {
+          company: {
+            select: {
+              id: true,
+              name: true,
+              logoUrl: true,
+              address: true,
+            },
           },
         },
-      },
+      });
+
+      if (isAutoApproved) {
+        await this.notifications.notify(
+          company.ownerId,
+          NotificationType.JOB_AUTO_APPROVED,
+          {
+            jobId: createdJob.id,
+            jobTitle: createdJob.title,
+          },
+          tx,
+        );
+      }
+      return createdJob;
     });
 
     if (isAutoApproved) {
-      await this.notifications.notify(company.ownerId, NotificationType.JOB_AUTO_APPROVED, {
-        jobId: createdJob.id,
-        jobTitle: createdJob.title,
-      });
       await this.audit.log({
         action: AuditAction.JOB_AUTO_APPROVED,
         actorId: dto.recruiterId,
@@ -156,6 +172,18 @@ export class JobsService {
       });
     }
 
+    if (salaryMin != null) {
+      andConditions.push({
+        OR: [{ salaryMax: { gte: salaryMin } }, { salaryMax: null, salaryMin: { gte: salaryMin } }],
+      });
+    }
+
+    if (salaryMax != null) {
+      andConditions.push({
+        OR: [{ salaryMin: { lte: salaryMax } }, { salaryMin: null, salaryMax: { lte: salaryMax } }],
+      });
+    }
+
     const where: Prisma.JobWhereInput = {
       status: JobStatus.APPROVED,
       deletedAt: null,
@@ -165,12 +193,6 @@ export class JobsService {
       ...(jobType && { jobType }),
       ...(level && { level }),
       ...(companyId && { companyId }),
-      ...(salaryMin != null && {
-        salaryMax: { gte: salaryMin },
-      }),
-      ...(salaryMax != null && {
-        salaryMin: { lte: salaryMax },
-      }),
     };
 
     let orderBy: Prisma.JobOrderByWithRelationInput | Prisma.JobOrderByWithRelationInput[];
@@ -215,11 +237,12 @@ export class JobsService {
 
   async getRecruiterOverview(recruiterId: string) {
     const companyJobs = { deletedAt: null, company: { ownerId: recruiterId } };
-    const now = new Date();
-    const year = now.getUTCFullYear();
-    const month = now.getUTCMonth();
-    const start = new Date(Date.UTC(year, month - 5, 1)).toISOString().slice(0, 10);
-    const end = new Date(Date.UTC(year, month + 1, 1)).toISOString().slice(0, 10);
+    // Application.createdAt is a timestamp without time zone storing UTC.
+    const [year, month] = getVietnamDateString(new Date()).split('-').map(Number);
+    const monthKey = (offset: number) =>
+      new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 7);
+    const start = monthKey(-5) + '-01';
+    const end = monthKey(1) + '-01';
     const countByStatus = this.prisma.application.groupBy({
       by: ['status'],
       where: { job: companyJobs },
@@ -231,12 +254,13 @@ export class JobsService {
         this.prisma.job.count({ where: companyJobs }),
         countByStatus,
         this.prisma.$queryRaw<{ month: string; count: bigint }[]>`
-          SELECT TO_CHAR(a."createdAt", 'YYYY-MM') AS "month", COUNT(*) AS "count"
+          SELECT TO_CHAR((a."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM') AS "month", COUNT(*) AS "count"
           FROM "applications" a
           JOIN "jobs" j ON j."id" = a."jobId"
           JOIN "companies" c ON c."id" = j."companyId"
           WHERE c."ownerId" = ${recruiterId} AND j."deletedAt" IS NULL
-            AND a."createdAt" >= ${start}::date AND a."createdAt" < ${end}::date
+            AND a."createdAt" >= ((${start}::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'UTC')
+            AND a."createdAt" < ((${end}::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'UTC')
           GROUP BY 1
         `,
       ],
@@ -250,7 +274,7 @@ export class JobsService {
     }));
     const countByMonth = new Map(monthlyCounts.map((row) => [row.month, Number(row.count)]));
     const applicationsByMonth = Array.from({ length: 6 }, (_, offset) => {
-      const key = new Date(Date.UTC(year, month - 5 + offset, 1)).toISOString().slice(0, 7);
+      const key = monthKey(offset - 5);
       return { month: key, count: countByMonth.get(key) ?? 0 };
     });
 
@@ -347,6 +371,10 @@ export class JobsService {
       throw new ForbiddenException('Bạn chỉ có quyền chỉnh sửa tin tuyển dụng của công ty mình');
     }
 
+    if (job.status === JobStatus.CLOSED) {
+      throw new BadRequestException('Không thể chỉnh sửa tin tuyển dụng đã đóng');
+    }
+
     // Kiểm tra lương hợp lệ nếu có cập nhật
     const nextMin = dto.salaryMin !== undefined ? dto.salaryMin : job.salaryMin;
     const nextMax = dto.salaryMax !== undefined ? dto.salaryMax : job.salaryMax;
@@ -367,18 +395,32 @@ export class JobsService {
       'jobType',
       'level',
     ];
-    const changedImportantFields = importantFields.filter((field) => dto[field] !== undefined);
+    const changedImportantFields = importantFields.filter((field) => {
+      const nextVal = dto[field];
+      if (nextVal === undefined) return false;
+      const prevVal = job[field];
+      if (Array.isArray(nextVal) && Array.isArray(prevVal)) {
+        return (
+          nextVal.length !== prevVal.length ||
+          nextVal.some((item, index) => item !== prevVal[index])
+        );
+      }
+      return nextVal !== prevVal;
+    });
     const isEditingImportant = changedImportantFields.length > 0;
 
     let nextStatus: JobStatus | undefined;
     let approvedAt = job.approvedAt;
+    let approvalSource: { approvalSource: null } | undefined;
     const isTrustedApprovedEdit =
       job.status === JobStatus.APPROVED && isEditingImportant && Boolean(job.company.isTrusted);
 
     // BR-08 & BR-09: Công ty tin cậy sửa tin APPROVED giữ nguyên APPROVED; công ty thường quay về PENDING
+    // H1: Xóa approvalSource khi tin quay về PENDING để bản đã sửa chưa duyệt không bị tính là tin sạch nếu bị đóng.
     if (job.status === JobStatus.APPROVED && isEditingImportant && !job.company.isTrusted) {
       nextStatus = JobStatus.PENDING; // Tự động quay về PENDING chờ Admin duyệt lại
       approvedAt = null;
+      approvalSource = { approvalSource: null };
     }
 
     // M1: Cập nhật có điều kiện theo trạng thái đã đọc để chống ghi đè thao tác đồng thời
@@ -392,6 +434,7 @@ export class JobsService {
         ...dto,
         ...(nextStatus !== undefined && { status: nextStatus }),
         approvedAt,
+        ...approvalSource,
       },
     });
 
@@ -441,6 +484,12 @@ export class JobsService {
       throw new ForbiddenException('Bạn chỉ có quyền gửi duyệt tin tuyển dụng của công ty mình');
     }
 
+    if (!isVietnamDeadlineActive(job.deadline)) {
+      throw new BadRequestException(
+        'Không thể gửi duyệt tin tuyển dụng đã quá hạn nộp hồ sơ. Vui lòng cập nhật lại hạn nộp.',
+      );
+    }
+
     const isAutoApproved = Boolean(job.company.isTrusted);
     const targetStatus = isAutoApproved ? JobStatus.APPROVED : JobStatus.PENDING;
 
@@ -453,48 +502,59 @@ export class JobsService {
       );
     }
 
-    // M1: Cập nhật có điều kiện theo trạng thái đã đọc để chống ghi đè thao tác đồng thời
-    const { count } = await this.prisma.job.updateMany({
-      where: {
-        id,
-        status: job.status,
-        deletedAt: null,
-      },
-      data: {
-        status: targetStatus,
-        rejectReason: null,
-        ...(isAutoApproved && {
-          approvedAt: new Date(),
-          approvalSource: ApprovalSource.AUTO_TRUSTED,
-          hiddenByReportsAt: null,
-        }),
-      },
-    });
+    const updatedJob = await this.prisma.$transaction(async (tx) => {
+      // M1: Cập nhật có điều kiện theo trạng thái đã đọc để chống ghi đè thao tác đồng thời
+      const { count } = await tx.job.updateMany({
+        where: {
+          id,
+          status: job.status,
+          deletedAt: null,
+        },
+        data: {
+          status: targetStatus,
+          rejectReason: null,
+          ...(isAutoApproved && {
+            approvedAt: new Date(),
+            approvalSource: ApprovalSource.AUTO_TRUSTED,
+            hiddenByReportsAt: null,
+          }),
+        },
+      });
 
-    if (count === 0) {
-      throw new ConflictException(
-        'Trạng thái tin tuyển dụng đã thay đổi, vui lòng tải lại trang và thử lại',
-      );
-    }
+      if (count === 0) {
+        throw new ConflictException(
+          'Trạng thái tin tuyển dụng đã thay đổi, vui lòng tải lại trang và thử lại',
+        );
+      }
 
-    const updatedJob = await this.prisma.job.findUniqueOrThrow({
-      where: { id },
-      include: {
-        company: {
-          select: {
-            id: true,
-            name: true,
-            logoUrl: true,
+      const updatedJob = await tx.job.findUniqueOrThrow({
+        where: { id },
+        include: {
+          company: {
+            select: {
+              id: true,
+              name: true,
+              logoUrl: true,
+            },
           },
         },
-      },
+      });
+
+      if (isAutoApproved) {
+        await this.notifications.notify(
+          job.company.ownerId,
+          NotificationType.JOB_AUTO_APPROVED,
+          {
+            jobId: updatedJob.id,
+            jobTitle: updatedJob.title,
+          },
+          tx,
+        );
+      }
+      return updatedJob;
     });
 
     if (isAutoApproved) {
-      await this.notifications.notify(job.company.ownerId, NotificationType.JOB_AUTO_APPROVED, {
-        jobId: updatedJob.id,
-        jobTitle: updatedJob.title,
-      });
       await this.audit.log({
         action: AuditAction.JOB_AUTO_APPROVED,
         actorId: recruiterId,
@@ -559,13 +619,24 @@ export class JobsService {
       throw new ForbiddenException('Bạn chỉ có quyền xóa tin tuyển dụng của công ty mình');
     }
 
-    // Xóa mềm: đánh dấu deletedAt và chuyển sang CLOSED
-    return this.prisma.job.update({
-      where: { id },
-      data: {
-        deletedAt: new Date(),
-        status: JobStatus.CLOSED,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize against JobReportsService.create before checking for open reports.
+      const [locked] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "jobs" WHERE "id" = ${id} AND "deletedAt" IS NULL FOR UPDATE
+      `;
+      if (!locked) throw new ConflictException('Tin tuyển dụng đã bị xóa');
+      const pending = await tx.jobReport.findFirst({
+        where: { jobId: id, status: ReportStatus.OPEN },
+        select: { id: true },
+      });
+      if (pending) {
+        throw new ConflictException('Không thể xóa tin khi còn báo cáo vi phạm chưa xử lý');
+      }
+      const now = new Date();
+      return tx.job.update({
+        where: { id, deletedAt: null },
+        data: { deletedAt: now, closedAt: job.closedAt ?? now, status: JobStatus.CLOSED },
+      });
     });
   }
 }

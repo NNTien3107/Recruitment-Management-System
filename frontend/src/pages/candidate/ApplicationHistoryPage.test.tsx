@@ -161,7 +161,7 @@ describe('ApplicationHistoryPage (UC10, UC11)', () => {
     await user.click(withdrawBtn);
 
     // Kiểm tra modal xác nhận hiển thị
-    expect(screen.getByText('Xác nhận rút đơn ứng tuyển (UC11)')).toBeInTheDocument();
+    expect(screen.getByText('Xác nhận rút đơn ứng tuyển')).toBeInTheDocument();
     expect(
       screen.getByText(/Bạn có chắc chắn muốn rút đơn ứng tuyển cho vị trí/i),
     ).toBeInTheDocument();

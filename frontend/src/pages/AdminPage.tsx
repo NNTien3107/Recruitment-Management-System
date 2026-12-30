@@ -13,6 +13,7 @@ import {
   type AdminCompanyItem,
   type AdminUserItem,
 } from '../api/admin.api';
+import { Modal } from '../components/common/Modal';
 import { Pagination } from '../components/Pagination';
 import { AppLink } from '../components/Router';
 import type { ApprovalSource, JobItem, JobStatus, PaginationMeta, Role } from '../types/models';
@@ -85,8 +86,10 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
   });
   const [loadingCompanies, setLoadingCompanies] = useState<boolean>(false);
   const [processingCompanyId, setProcessingCompanyId] = useState<string | null>(null);
+  const [confirmCompanyTrust, setConfirmCompanyTrust] = useState<AdminCompanyItem | null>(null);
+  const [confirmUserLock, setConfirmUserLock] = useState<AdminUserItem | null>(null);
 
-  // ==================== State Tab 2: Quản lý Người dùng (UC21, UC22) ====================
+  // ==================== State Tab 3: Quản lý Người dùng (UC21, UC22) ====================
   const [userRoleFilter, setUserRoleFilter] = useState<Role | ''>('');
   const [userLockFilter, setUserLockFilter] = useState<'true' | 'false' | ''>('');
   const [userKeywordInput, setUserKeywordInput] = useState<string>('');
@@ -532,6 +535,7 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
                     <button
                       type="button"
                       className="rms-btn rms-btn-outline"
+                      disabled={processingJobId === rejectingJob.id}
                       onClick={() => setRejectingJob(null)}
                     >
                       Hủy bỏ
@@ -586,6 +590,7 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
                     <button
                       type="button"
                       className="rms-btn rms-btn-outline"
+                      disabled={processingJobId === takingDownJob.id}
                       onClick={() => setTakingDownJob(null)}
                     >
                       Hủy bỏ
@@ -689,7 +694,7 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
                       </div>
 
                       <div className="rms-job-card-actions">
-                        {job.status === 'PENDING' && (
+                        {job.status === 'PENDING' && !job.hiddenByReportsAt && (
                           <>
                             <button
                               type="button"
@@ -707,17 +712,15 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
                             >
                               ❌ Từ chối
                             </button>
-                            {job.hiddenByReportsAt && (
-                              <button
-                                type="button"
-                                className="rms-btn rms-btn-danger rms-btn-sm"
-                                disabled={processingJobId === job.id}
-                                onClick={() => handleOpenTakedownModal(job)}
-                              >
-                                🚫 Gỡ tin
-                              </button>
-                            )}
                           </>
+                        )}
+                        {job.status === 'PENDING' && job.hiddenByReportsAt && (
+                          <AppLink
+                            to="/admin/reports"
+                            className="rms-btn rms-btn-primary rms-btn-sm"
+                          >
+                            Xử lý báo cáo vi phạm
+                          </AppLink>
                         )}
                         {job.status === 'APPROVED' && (
                           <>
@@ -874,7 +877,7 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
                             c.isTrusted ? 'rms-btn-danger' : 'rms-btn-primary'
                           }`}
                           disabled={processingCompanyId === c.id}
-                          onClick={() => void handleToggleCompanyTrust(c)}
+                          onClick={() => setConfirmCompanyTrust(c)}
                         >
                           {processingCompanyId === c.id
                             ? 'Đang xử lý...'
@@ -1024,7 +1027,7 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
                               u.isLocked ? 'rms-btn-primary' : 'rms-btn-danger'
                             }`}
                             disabled={processingUserId === u.id}
-                            onClick={() => void handleToggleUserLock(u)}
+                            onClick={() => setConfirmUserLock(u)}
                           >
                             {processingUserId === u.id
                               ? 'Đang xử lý...'
@@ -1046,6 +1049,88 @@ export function AdminPage({ initialTab = 'jobs' }: AdminPageProps) {
           </div>
         )}
       </div>
+
+      {confirmCompanyTrust && (
+        <Modal
+          isOpen
+          title={
+            confirmCompanyTrust.isTrusted
+              ? 'Xác nhận tắt Công ty tin cậy'
+              : 'Xác nhận bật Công ty tin cậy'
+          }
+          onClose={() => {
+            if (!processingCompanyId) setConfirmCompanyTrust(null);
+          }}
+        >
+          <p style={{ marginTop: 0 }}>
+            {confirmCompanyTrust.isTrusted
+              ? `Bạn có chắc muốn tắt và khóa trạng thái Công ty tin cậy của "${confirmCompanyTrust.name}"?`
+              : `Bạn có chắc muốn bật trạng thái Công ty tin cậy cho "${confirmCompanyTrust.name}"? Các tin mới sẽ được tự động duyệt.`}
+          </p>
+          <div className="rms-form-actions" style={{ justifyContent: 'flex-end', marginTop: 20 }}>
+            <button
+              type="button"
+              className="rms-btn rms-btn-outline"
+              disabled={processingCompanyId === confirmCompanyTrust.id}
+              onClick={() => setConfirmCompanyTrust(null)}
+            >
+              Hủy bỏ
+            </button>
+            <button
+              type="button"
+              className={`rms-btn ${confirmCompanyTrust.isTrusted ? 'rms-btn-danger' : 'rms-btn-primary'}`}
+              disabled={processingCompanyId === confirmCompanyTrust.id}
+              onClick={() => {
+                const target = confirmCompanyTrust;
+                setConfirmCompanyTrust(null);
+                void handleToggleCompanyTrust(target);
+              }}
+            >
+              Xác nhận
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {confirmUserLock && (
+        <Modal
+          isOpen
+          title={
+            confirmUserLock.isLocked ? 'Xác nhận mở khóa tài khoản' : 'Xác nhận khóa tài khoản'
+          }
+          onClose={() => {
+            if (!processingUserId) setConfirmUserLock(null);
+          }}
+        >
+          <p style={{ marginTop: 0 }}>
+            {confirmUserLock.isLocked
+              ? `Bạn có chắc muốn mở khóa tài khoản "${confirmUserLock.email}"?`
+              : `Bạn có chắc muốn khóa tài khoản "${confirmUserLock.email}" và thu hồi toàn bộ phiên đăng nhập đang hoạt động?`}
+          </p>
+          <div className="rms-form-actions" style={{ justifyContent: 'flex-end', marginTop: 20 }}>
+            <button
+              type="button"
+              className="rms-btn rms-btn-outline"
+              disabled={processingUserId === confirmUserLock.id}
+              onClick={() => setConfirmUserLock(null)}
+            >
+              Hủy bỏ
+            </button>
+            <button
+              type="button"
+              className={`rms-btn ${confirmUserLock.isLocked ? 'rms-btn-primary' : 'rms-btn-danger'}`}
+              disabled={processingUserId === confirmUserLock.id}
+              onClick={() => {
+                const target = confirmUserLock;
+                setConfirmUserLock(null);
+                void handleToggleUserLock(target);
+              }}
+            >
+              Xác nhận
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

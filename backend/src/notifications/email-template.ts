@@ -58,7 +58,11 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
     const reasonLine = reason ? `\nLý do rút đơn: ${reason}` : '';
     return {
       subject: 'Ứng viên đã rút đơn ứng tuyển',
-      text: `Chào ${fullName},\n\nỨng viên ${candidateName} đã rút đơn ứng tuyển vị trí ${jobTitle}.${reasonLine}`,
+      text: [
+        greeting,
+        `Ứng viên ${candidateName} đã rút đơn ứng tuyển vị trí ${jobTitle}.${reasonLine}`,
+        signature,
+      ].join('\n\n'),
     };
   }
   if (event.type === 'JOB_AUTO_APPROVED') {
@@ -81,6 +85,18 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
         greeting,
         `Sau khi nhận được báo cáo từ ứng viên, hệ thống đã tạm ẩn tin tuyển dụng “${jobTitle}” và chuyển tin về trạng thái chờ duyệt.`,
         'Quản trị viên sẽ xem xét các báo cáo trước khi quyết định khôi phục hoặc gỡ tin.',
+        signature,
+      ].join('\n\n'),
+    };
+  }
+  if (event.type === 'JOB_REJECTED') {
+    const { jobTitle, reason } = event.payload;
+    return {
+      subject: 'Thông báo từ chối tin tuyển dụng',
+      text: [
+        greeting,
+        `Quản trị viên đã từ chối tin tuyển dụng “${jobTitle}”.\nLý do từ chối\n${reason.trim()}`,
+        'Quý công ty vui lòng rà soát, chỉnh sửa nội dung và gửi lại tin để được xét duyệt.',
         signature,
       ].join('\n\n'),
     };
@@ -127,7 +143,7 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
   const time = new Intl.DateTimeFormat('vi-VN', {
     dateStyle: 'full',
     timeStyle: 'short',
-    timeZone: 'UTC',
+    timeZone: 'Asia/Ho_Chi_Minh',
   }).format(new Date(scheduledAt));
   const { subject, introduction, timeLabel, closing } = interviewCopy[event.type];
   return {
@@ -137,7 +153,7 @@ export function renderEmail(fullName: string, event: NotificationEvent) {
       introduction,
       [
         `Vị trí ứng tuyển: ${jobTitle}`,
-        `${timeLabel}: ${time} (UTC)`,
+        `${timeLabel}: ${time} (GMT+7)`,
         `Địa điểm hoặc liên kết phỏng vấn: ${location}`,
       ].join('\n'),
       closing,

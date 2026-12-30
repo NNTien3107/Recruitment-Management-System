@@ -9,6 +9,7 @@ describe(NotificationEmailWorker.name, () => {
   const now = new Date('2026-11-13T03:00:00.000Z');
   const notification = {
     id: 'notification-id',
+    userId: 'candidate',
     type: 'INTERVIEW_SCHEDULED',
     payload: {
       jobTitle: 'Backend Developer',
@@ -27,7 +28,11 @@ describe(NotificationEmailWorker.name, () => {
   const findMany = jest.fn();
   const updateMany = jest.fn();
   const send = jest.fn();
-  const prisma = { notification: { findMany, updateMany } } as unknown as PrismaService;
+  const findFirst = jest.fn();
+  const prisma = {
+    interview: { findFirst },
+    notification: { findMany, updateMany },
+  } as unknown as PrismaService;
   const mail = { send } as unknown as MailService;
   const worker = new NotificationEmailWorker(prisma, mail);
 
@@ -35,6 +40,7 @@ describe(NotificationEmailWorker.name, () => {
     jest.resetAllMocks();
     jest.useFakeTimers().setSystemTime(now);
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    findFirst.mockResolvedValue({ id: 'meeting' });
     findMany.mockResolvedValue([notification]);
     updateMany.mockResolvedValue({ count: 1 });
   });
@@ -59,12 +65,66 @@ describe(NotificationEmailWorker.name, () => {
     expect(send).toHaveBeenCalledWith(
       notification.user.email,
       'Thư mời phỏng vấn',
-      expect.stringMatching(/04:00.*\(UTC\)/),
+      expect.stringMatching(/11:00.*\(GMT\+7\)/),
     );
     expect(updateMany).toHaveBeenLastCalledWith({
       where: { id: notification.id, emailNextAttemptAt: new Date(now.getTime() + 300_000) },
       data: { emailSentAt: now, emailNextAttemptAt: null },
     });
+  });
+
+  it.each(['INTERVIEW_SCHEDULED', 'INTERVIEW_RESCHEDULED'])(
+    'stops stale %s retries after cancellation or rescheduling',
+    async (type) => {
+      const payload = {
+        ...notification.payload,
+        interviewId: 'meeting',
+        interviewUpdatedAt: now.toISOString(),
+      };
+      findMany.mockResolvedValue([{ ...notification, type, payload, emailAttempts: 1 }]);
+      findFirst.mockResolvedValue(null);
+      await worker.deliverPending();
+      expect(findFirst).toHaveBeenCalledWith({
+        where: {
+          id: 'meeting',
+          updatedAt: now,
+          application: { candidateId: notification.userId },
+          scheduledAt: new Date(payload.scheduledAt),
+          location: payload.location,
+          cancelledAt: null,
+        },
+        select: { id: true },
+      });
+      expect(send).not.toHaveBeenCalled();
+      expect(updateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { emailNextAttemptAt: null } }),
+      );
+    },
+  );
+
+  it('sends the cancellation but skips an obsolete legacy invitation', async () => {
+    findMany.mockResolvedValue([
+      { ...notification, id: 'cancel', type: 'INTERVIEW_CANCELLED' },
+      notification,
+    ]);
+    findFirst.mockResolvedValue(null);
+    await worker.deliverPending();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
+      notification.user.email,
+      'Thông báo hủy lịch phỏng vấn',
+      expect.any(String),
+    );
+    expect(findFirst.mock.calls[0]).toMatchObject([
+      {
+        where: {
+          application: {
+            candidateId: notification.userId,
+            job: { title: notification.payload.jobTitle },
+          },
+        },
+      },
+    ]);
   });
 
   it('skips notifications already claimed by another worker', async () => {

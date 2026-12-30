@@ -1,7 +1,7 @@
 import { ApprovalSource, JobLevel, JobStatus, JobType, PrismaClient, Role } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { createHash } from 'crypto';
-import { sanitizeVndSalary } from './normalizers';
+import { deterministicUuid, sanitizeVndSalary } from './normalizers';
 import { CrawledJob, CrawlStore } from './types';
 
 export interface SyncOptions {
@@ -13,20 +13,17 @@ export async function syncToDatabase(
   store: CrawlStore,
   options: SyncOptions,
 ): Promise<void> {
-  if (options.shouldClean) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('Không cho phép chạy cờ --clean trên môi trường production (BR-05)');
-    }
-    console.log(
-      '🧹 Đang xóa tin tuyển dụng chưa có đơn ứng tuyển/báo cáo và công ty trống (--clean)...',
-    );
-    await prisma.job.deleteMany({
-      where: { applications: { none: {} }, reports: { none: {} } },
-    });
-    await prisma.company.deleteMany({ where: { jobs: { none: {} } } });
+  if (options.shouldClean && process.env.NODE_ENV === 'production') {
+    throw new Error('Không cho phép chạy cờ --clean trên môi trường production (BR-05)');
   }
 
-  const passwordHash = await argon2.hash('Password123!');
+  const defaultPassword = process.env.CRAWL_DEFAULT_PASSWORD;
+  if (process.env.NODE_ENV === 'production' && (!defaultPassword || defaultPassword.length < 12)) {
+    throw new Error(
+      'Không cho phép dùng mật khẩu mặc định trên production. Hãy cấu hình CRAWL_DEFAULT_PASSWORD (>= 12 ký tự).',
+    );
+  }
+  const passwordHash = await argon2.hash(defaultPassword || 'Password123!');
 
   // Đảm bảo tài khoản Admin và Candidate mặc định luôn tồn tại
   await prisma.user.upsert({
@@ -51,98 +48,121 @@ export async function syncToDatabase(
     },
   });
 
-  // Tầng 2: Khử trùng lặp Công ty trong Database (đối chiếu theo tên công ty hoặc upsert theo ownerId)
-  console.log('🏢 Đang đồng bộ danh sách Công ty vào Database...');
-  const existingCompanies = await prisma.company.findMany({
-    select: { id: true, name: true },
+  // External IDs already include the source (topdev-* or vnw-*). Names are not identities.
+  const incoming = Array.from(store.jobsMap.values());
+  const existingJobs = await prisma.job.findMany({
+    where: { id: { in: incoming.map((job) => job.id) } },
+    select: { id: true, companyId: true, status: true, deletedAt: true, hiddenByReportsAt: true },
   });
-  const dbCompanyByName = new Map<string, string>(
-    existingCompanies.map((c) => [c.name.trim().toLowerCase(), c.id]),
-  );
+  const jobsById = new Map(existingJobs.map((job) => [job.id, job]));
+  const existingCompanies = await prisma.company.findMany({
+    select: { id: true, name: true, owner: { select: { email: true } } },
+  });
+  const companiesById = new Map(existingCompanies.map((company) => [company.id, company]));
+  const names = new Set(existingCompanies.map((company) => company.name.trim().toLowerCase()));
   const externalToDbCompanyId = new Map<string, string>();
   let newCompaniesCount = 0;
   let updatedCompaniesCount = 0;
 
-  for (const c of store.companiesMap.values()) {
-    const normalizedName = c.name.toLowerCase();
-    const existingCompanyId = dbCompanyByName.get(normalizedName);
-
-    if (existingCompanyId) {
-      await prisma.company.update({
-        where: { id: existingCompanyId },
-        data: {
-          description: c.description ?? undefined,
-          website: c.website ?? undefined,
-          logoUrl: c.logoUrl ?? undefined,
-          address: c.address ?? undefined,
-          industry: c.industry ?? undefined,
-          size: c.size ?? undefined,
-        },
-      });
-      externalToDbCompanyId.set(c.externalId, existingCompanyId);
-      updatedCompaniesCount++;
-      continue;
+  // Older imports used random company IDs. Require a matching source job AND crawler account.
+  const legacyCompanyIds = new Map<string, string>();
+  for (const job of incoming) {
+    const match = jobsById.get(job.id);
+    if (match && job.id === deterministicUuid(job.externalId)) {
+      legacyCompanyIds.set(job.companyExternalId, match.companyId);
     }
+  }
 
+  for (const c of store.companiesMap.values()) {
     const rawSlug = c.externalId.toLowerCase().replace(/[^a-z0-9-]/g, '');
     const safeSlug =
       rawSlug.length > 60
         ? `${rawSlug.slice(0, 40)}-${createHash('sha1').update(rawSlug).digest('hex').slice(0, 10)}`
         : rawSlug;
     const email = `hr.${safeSlug}@rms.local`;
+    const companyId = deterministicUuid(c.externalId);
+    const legacyId = legacyCompanyIds.get(c.externalId);
+    const existing = companiesById.get(companyId) ?? (legacyId && companiesById.get(legacyId));
+    const normalizedName = c.name.trim().toLowerCase();
+    const data = {
+      description: c.description ?? undefined,
+      website: c.website ?? undefined,
+      logoUrl: c.logoUrl ?? undefined,
+      address: c.address ?? undefined,
+      industry: c.industry ?? undefined,
+      size: c.size ?? undefined,
+    };
 
-    const recruiter = await prisma.user.upsert({
-      where: { email },
-      update: { fullName: `HR - ${c.name}`.slice(0, 100) },
-      create: {
-        email,
-        passwordHash,
-        fullName: `HR - ${c.name}`.slice(0, 100),
-        role: Role.RECRUITER,
+    if (existing && existing.owner.email === email) {
+      await prisma.company.update({ where: { id: existing.id }, data });
+      externalToDbCompanyId.set(c.externalId, existing.id);
+      updatedCompaniesCount++;
+      continue;
+    }
+
+    // Never attach an imported company to an existing user solely by email.
+    if (
+      existing ||
+      names.has(normalizedName) ||
+      (await prisma.user.findUnique({ where: { email }, select: { id: true } }))
+    ) {
+      console.warn(
+        `Bỏ qua công ty trùng thông tin nhưng chưa xác minh được nguồn: ${c.externalId}`,
+      );
+      continue;
+    }
+    await prisma.company.create({
+      data: {
+        id: companyId,
+        name: c.name,
+        ...data,
+        owner: {
+          create: {
+            email,
+            passwordHash,
+            fullName: `HR - ${c.name}`.slice(0, 100),
+            role: Role.RECRUITER,
+          },
+        },
       },
     });
-
-    const upsertedCompany = await prisma.company.upsert({
-      where: { ownerId: recruiter.id },
-      update: {
-        name: c.name,
-        description: c.description,
-        website: c.website,
-        logoUrl: c.logoUrl,
-        address: c.address,
-        industry: c.industry,
-        size: c.size,
-      },
-      create: {
-        ownerId: recruiter.id,
-        name: c.name,
-        description: c.description,
-        website: c.website,
-        logoUrl: c.logoUrl,
-        address: c.address,
-        industry: c.industry,
-        size: c.size,
-      },
-    });
-
-    dbCompanyByName.set(normalizedName, upsertedCompany.id);
-    externalToDbCompanyId.set(c.externalId, upsertedCompany.id);
+    names.add(normalizedName);
+    externalToDbCompanyId.set(c.externalId, companyId);
     newCompaniesCount++;
   }
 
-  // Tầng 3: Khử trùng lặp Tin tuyển dụng trong Database (theo deterministic UUID hoặc cặp (companyId, title))
-  console.log('💼 Đang đồng bộ danh sách Tin tuyển dụng IT vào Database...');
-  const existingJobs = await prisma.job.findMany({
-    select: { id: true, companyId: true, title: true },
-  });
-  const dbJobById = new Set<string>(existingJobs.map((j) => j.id));
-  const dbJobByCompanyAndTitle = new Map<string, string>(
-    existingJobs.map((j) => [`${j.companyId}::${j.title.trim().toLowerCase()}`, j.id]),
-  );
+  // Limit --clean to verified imports in this batch. Never remove unrelated jobs or companies.
+  if (options.shouldClean) {
+    const ids = incoming
+      .filter((job) => {
+        const existing = jobsById.get(job.id);
+        return (
+          existing &&
+          existing.companyId === externalToDbCompanyId.get(job.companyExternalId) &&
+          job.id === deterministicUuid(job.externalId)
+        );
+      })
+      .map((job) => job.id);
+    await prisma.job.deleteMany({
+      where: {
+        id: { in: ids },
+        deletedAt: null,
+        hiddenByReportsAt: null,
+        status: { in: [JobStatus.PENDING, JobStatus.APPROVED] },
+        applications: { none: {} },
+        reports: { none: {} },
+      },
+    });
+    const retained = await prisma.job.findMany({
+      where: { id: { in: ids } },
+      select: { id: true },
+    });
+    const retainedIds = new Set(retained.map((job) => job.id));
+    for (const id of ids) if (!retainedIds.has(id)) jobsById.delete(id);
+  }
 
   let createdJobsCount = 0;
   let updatedJobsCount = 0;
-  const jobsArray = Array.from(store.jobsMap.values());
 
   const newJobsBuffer: Array<{
     id: string;
@@ -163,21 +183,34 @@ export async function syncToDatabase(
     deadline: Date | null;
     createdAt: Date;
   }> = [];
-  const jobsToUpdate: Array<{ id: string; job: CrawledJob }> = [];
+  const jobsToUpdate: Array<{ id: string; companyId: string; job: CrawledJob }> = [];
 
-  for (let i = 0; i < jobsArray.length; i++) {
-    const j = jobsArray[i];
+  for (let i = 0; i < incoming.length; i++) {
+    const j = incoming[i];
     const companyId = externalToDbCompanyId.get(j.companyExternalId);
     if (!companyId) continue;
 
-    const compositeKey = `${companyId}::${j.title.toLowerCase()}`;
-    const matchedJobId = dbJobById.has(j.id) ? j.id : dbJobByCompanyAndTitle.get(compositeKey);
-
-    if (matchedJobId) {
-      jobsToUpdate.push({ id: matchedJobId, job: j });
+    if (j.id !== deterministicUuid(j.externalId)) {
+      console.warn(`Bỏ qua tin có ID không khớp với nguồn: ${j.externalId}`);
+      continue;
+    }
+    const existing = jobsById.get(j.id);
+    if (existing) {
+      if (
+        existing.companyId !== companyId ||
+        existing.deletedAt ||
+        existing.hiddenByReportsAt ||
+        (existing.status !== JobStatus.PENDING && existing.status !== JobStatus.APPROVED)
+      ) {
+        continue;
+      }
+      jobsToUpdate.push({ id: j.id, companyId, job: j });
     } else {
-      // Tin mới hoàn toàn -> thêm mới (90% APPROVED, 10% PENDING để test duyệt tin)
-      const initialStatus = i % 10 === 9 ? JobStatus.PENDING : JobStatus.APPROVED;
+      // Tin mới hoàn toàn -> thêm mới (trên non-production để 10% PENDING phục vụ test duyệt tin)
+      const initialStatus =
+        process.env.NODE_ENV !== 'production' && i % 10 === 9
+          ? JobStatus.PENDING
+          : JobStatus.APPROVED;
       newJobsBuffer.push({
         id: j.id,
         companyId,
@@ -197,8 +230,6 @@ export async function syncToDatabase(
         deadline: j.deadline,
         createdAt: j.createdAt,
       });
-      dbJobById.add(j.id);
-      dbJobByCompanyAndTitle.set(compositeKey, j.id);
     }
   }
 
@@ -213,14 +244,20 @@ export async function syncToDatabase(
     createdJobsCount += res.count;
   }
 
-  // Cập nhật tin đã tồn tại theo từng lô song song 20 bản ghi
+  // Cập nhật tin đã tồn tại theo từng lô song song 20 bản ghi (cô lập lỗi từng tin)
   const UPDATE_CONCURRENCY = 20;
   for (let i = 0; i < jobsToUpdate.length; i += UPDATE_CONCURRENCY) {
     const chunk = jobsToUpdate.slice(i, i + UPDATE_CONCURRENCY);
-    await Promise.all(
-      chunk.map(({ id, job: j }) =>
+    const results = await Promise.allSettled(
+      chunk.map(({ id, companyId, job: j }) =>
         prisma.job.update({
-          where: { id },
+          where: {
+            id,
+            companyId,
+            deletedAt: null,
+            hiddenByReportsAt: null,
+            status: { in: [JobStatus.PENDING, JobStatus.APPROVED] },
+          },
           data: {
             description: j.description,
             requirements: j.requirements,
@@ -236,7 +273,18 @@ export async function syncToDatabase(
         }),
       ),
     );
-    updatedJobsCount += chunk.length;
+    for (let idx = 0; idx < results.length; idx++) {
+      const outcome = results[idx];
+      if (outcome.status === 'fulfilled') {
+        updatedJobsCount++;
+      } else {
+        console.warn(
+          `  ⚠ Bỏ qua cập nhật tin ${chunk[idx].id}: ${
+            outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)
+          }`,
+        );
+      }
+    }
   }
 
   const [totalCompanies, totalJobs] = await Promise.all([

@@ -319,7 +319,17 @@ async function fetchVietnamWorksItPage(page: number, hitsPerPage = 50): Promise<
 }
 
 async function fetchVietnamWorksDetail(jobUrl?: string): Promise<VietnamWorksDetailExtract | null> {
-  if (!jobUrl || !/^https?:\/\//i.test(jobUrl)) return null;
+  if (!jobUrl) return null;
+  try {
+    const parsed = new URL(jobUrl);
+    const isAllowedHost =
+      parsed.hostname === 'vietnamworks.com' || parsed.hostname.endsWith('.vietnamworks.com');
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !isAllowedHost) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
 
   try {
     const response = await fetchWithRetry(
@@ -440,7 +450,10 @@ async function ingestVietnamWorksItemsWithDetails(
       name: cleanCompanyName,
       description: cleanCompanyDesc,
       website: extractWebsite(cleanCompanyDesc, item.companyUrl),
-      logoUrl: item.companyLogo?.trim() || null,
+      logoUrl:
+        item.companyLogo && /^https?:\/\//i.test(item.companyLogo.trim())
+          ? item.companyLogo.trim()
+          : null,
       address: address || null,
       industry,
       size: mapCompanySize(item),
@@ -464,12 +477,16 @@ async function ingestVietnamWorksItemsWithDetails(
       salaryMax: salary.max,
       jobType: mapVnwJobType(item),
       level: mapVnwJobLevel(item),
-      deadline: item.expiredOn ? new Date(item.expiredOn) : null,
-      createdAt: item.approvedOn
-        ? new Date(item.approvedOn)
-        : item.createdOn
-          ? new Date(item.createdOn)
-          : new Date(),
+      deadline:
+        item.expiredOn && !Number.isNaN(new Date(item.expiredOn).getTime())
+          ? new Date(item.expiredOn)
+          : null,
+      createdAt:
+        item.approvedOn && !Number.isNaN(new Date(item.approvedOn).getTime())
+          ? new Date(item.approvedOn)
+          : item.createdOn && !Number.isNaN(new Date(item.createdOn).getTime())
+            ? new Date(item.createdOn)
+            : new Date(),
     });
   }
 }

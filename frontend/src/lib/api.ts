@@ -1,7 +1,7 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 import type { ApiResponse } from './types';
 
-const baseURL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api';
+const baseURL = import.meta.env.VITE_API_URL ?? '/api';
 
 // Access token chỉ nằm trong bộ nhớ, không dùng localStorage
 let accessToken: string | null = null;

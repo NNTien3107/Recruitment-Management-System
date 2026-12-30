@@ -43,9 +43,4 @@ export const cvApi = {
   async downloadCv(id: string, fallbackFilename?: string): Promise<void> {
     await downloadAuthenticatedFile(`/cvs/${id}/download`, fallbackFilename || 'cv.pdf');
   },
-
-  getDownloadUrl(id: string): string {
-    const base = (api.defaults.baseURL ?? '/api').replace(/\/+$/, '');
-    return `${base}/cvs/${id}/download`;
-  },
 };

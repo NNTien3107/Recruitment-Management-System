@@ -107,9 +107,7 @@ export function AdminReportsPage() {
         action: 'TAKEDOWN',
         reason: values.reason.trim(),
       });
-      setSuccessMsg(
-        `Đã gỡ tin "${takedownTarget.job.title}" và đánh dấu các báo cáo là Đã xử lý.`,
-      );
+      setSuccessMsg(`Đã gỡ tin "${takedownTarget.job.title}" và đánh dấu các báo cáo là Đã xử lý.`);
       setTakedownTarget(null);
       resetTakedownForm();
       setReloadKey((k) => k + 1);
@@ -149,7 +147,7 @@ export function AdminReportsPage() {
           <h1 className="rms-page-title">Hàng đợi báo cáo tin vi phạm</h1>
           <p className="rms-page-subtitle">
             Xem xét các tin tuyển dụng bị ứng viên báo cáo, gỡ tin vi phạm hoặc bỏ qua báo cáo không
-            hợp lệ (UC29).
+            hợp lệ.
           </p>
         </div>
       </div>

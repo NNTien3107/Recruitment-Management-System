@@ -11,6 +11,7 @@ import { AppLink } from '../components/Router';
 import { useAuth } from '../features/auth/auth-context';
 import type { CompanyDetail } from '../types/models';
 import { formatDate } from '../utils/formatters';
+import { toSafeHttpUrl } from '../utils/url';
 
 const COMPANY_SIZE_OPTIONS = [
   '1-50 nhân viên',
@@ -182,9 +183,7 @@ export function RecruiterCompanyPage() {
     setSuccessMsg(null);
 
     if (!ownerId) {
-      setErrorMsg(
-        'Vui lòng chọn hoặc nhập ownerId của tài khoản Recruiter ở thanh công cụ phía trên.',
-      );
+      setErrorMsg('Không xác định được tài khoản Nhà tuyển dụng. Vui lòng đăng nhập lại.');
       return;
     }
 
@@ -377,12 +376,12 @@ export function RecruiterCompanyPage() {
                   <div className="rms-info-item">
                     <dt>Website:</dt>
                     <dd>
-                      {company.website ? (
-                        <a href={company.website} target="_blank" rel="noreferrer">
+                      {company.website && toSafeHttpUrl(company.website) ? (
+                        <a href={toSafeHttpUrl(company.website)!} target="_blank" rel="noreferrer">
                           {company.website}
                         </a>
                       ) : (
-                        'Chưa cập nhật'
+                        company.website || 'Chưa cập nhật'
                       )}
                     </dd>
                   </div>

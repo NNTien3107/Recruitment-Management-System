@@ -35,6 +35,7 @@ describe('JobsService', () => {
       update: jest.fn(),
       updateMany: jest.fn(),
     },
+    jobReport: { findFirst: jest.fn() },
     company: {
       findUnique: jest.fn(),
     },
@@ -53,6 +54,9 @@ describe('JobsService', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks();
+    prisma.$transaction.mockImplementation((callback: (tx: typeof prisma) => Promise<unknown>) =>
+      callback(prisma),
+    );
 
     const module = await Test.createTestingModule({
       providers: [
@@ -102,6 +106,23 @@ describe('JobsService', () => {
         { month: '2025-12', count: 0 },
         { month: '2026-01', count: 1 },
       ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('uses January in Vietnam while UTC is still in December', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2025-12-31T17:00:00Z'));
+    try {
+      prisma.$transaction.mockResolvedValue([1, [], [{ month: '2026-01', count: 1n }]]);
+      const result = await service.getRecruiterOverview('owner');
+      expect(result.applicationsByMonth.at(-1)).toEqual({ month: '2026-01', count: 1 });
+      expect(prisma.$queryRaw).toHaveBeenCalledWith(
+        expect.any(Array),
+        'owner',
+        '2025-08-01',
+        '2026-02-01',
+      );
     } finally {
       jest.useRealTimers();
     }
@@ -165,6 +186,40 @@ describe('JobsService', () => {
       expect(createCall[0].data.status).toBe(JobStatus.DRAFT);
     });
 
+    it.each(['create', 'submit'])(
+      'keeps %s and the notification in the same transaction on failure',
+      async (method) => {
+        const company = { id: 'comp', ownerId: dto.recruiterId, isTrusted: true };
+        const job = { id: 'job', title: dto.title, company, status: JobStatus.DRAFT };
+        prisma.company.findUnique.mockResolvedValue(company);
+        prisma.job.findFirst.mockResolvedValue(job);
+        const tx = {
+          job: {
+            create: jest.fn().mockResolvedValue(job),
+            updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+            findUniqueOrThrow: jest.fn().mockResolvedValue(job),
+          },
+        };
+        prisma.$transaction.mockImplementation(
+          (callback: (client: typeof tx) => Promise<unknown>) => callback(tx),
+        );
+        notifications.notify.mockRejectedValue(new Error('outbox failed'));
+        const action =
+          method === 'create'
+            ? service.create({ ...dto, status: JobStatus.PENDING })
+            : service.submit(job.id, company.ownerId!);
+        await expect(action).rejects.toThrow('outbox failed');
+        expect(method === 'create' ? tx.job.create : tx.job.updateMany).toHaveBeenCalledTimes(1);
+        expect(notifications.notify).toHaveBeenCalledWith(
+          company.ownerId,
+          NotificationType.JOB_AUTO_APPROVED,
+          { jobId: job.id, jobTitle: job.title },
+          tx,
+        );
+        expect(audit.log).not.toHaveBeenCalled();
+      },
+    );
+
     it('BR-09: công ty tin cậy tạo tin với trạng thái gửi duyệt sẽ tự động APPROVED (AUTO_TRUSTED)', async () => {
       prisma.company.findUnique.mockResolvedValue({
         id: 'comp-1',
@@ -193,6 +248,7 @@ describe('JobsService', () => {
         dto.recruiterId,
         NotificationType.JOB_AUTO_APPROVED,
         { jobId: 'job-auto-1', jobTitle: dto.title },
+        prisma,
       );
       expect(audit.log).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -270,10 +326,15 @@ describe('JobsService', () => {
       expect(where.location).toEqual({ contains: 'Hà Nội', mode: 'insensitive' });
       expect(where.jobType).toBe(JobType.FULL_TIME);
       expect(where.level).toBe(JobLevel.SENIOR);
-      expect(where.salaryMax).toEqual({ gte: 15000000 });
-      expect(where.salaryMin).toEqual({ lte: 45000000 });
       expect(Array.isArray(where.AND)).toBe(true);
-      expect((where.AND as Prisma.JobWhereInput[]).length).toBe(2);
+      const andConditions = where.AND as Prisma.JobWhereInput[];
+      expect(andConditions).toHaveLength(4);
+      expect(andConditions).toContainEqual({
+        OR: [{ salaryMax: { gte: 15000000 } }, { salaryMax: null, salaryMin: { gte: 15000000 } }],
+      });
+      expect(andConditions).toContainEqual({
+        OR: [{ salaryMin: { lte: 45000000 } }, { salaryMin: null, salaryMax: { lte: 45000000 } }],
+      });
     });
 
     it('sắp xếp theo lương giảm dần và tăng dần (FR-19)', async () => {
@@ -477,6 +538,7 @@ describe('JobsService', () => {
         ownerId,
         NotificationType.JOB_AUTO_APPROVED,
         { jobId: 'job-1', jobTitle: 'Backend Engineer' },
+        prisma,
       );
     });
 
@@ -560,16 +622,32 @@ describe('JobsService', () => {
       );
     });
 
+    it('blocks deletion while even one report is open', async () => {
+      prisma.job.findFirst.mockResolvedValue(mockJob);
+      prisma.$queryRaw.mockResolvedValue([{ id: 'job-1' }]);
+      prisma.jobReport.findFirst.mockResolvedValue({ id: 'report-1' });
+      await expect(service.remove('job-1', ownerId)).rejects.toBeInstanceOf(ConflictException);
+      expect(prisma.jobReport.findFirst).toHaveBeenCalledWith({
+        where: { jobId: 'job-1', status: 'OPEN' },
+        select: { id: true },
+      });
+      expect(prisma.job.update).not.toHaveBeenCalled();
+    });
+
     it('xóa mềm tin tuyển dụng bằng cách gán deletedAt (BR-05)', async () => {
       prisma.job.findFirst.mockResolvedValue(mockJob);
-      prisma.job.update.mockResolvedValue({ ...mockJob, deletedAt: new Date() });
-
+      prisma.$queryRaw.mockResolvedValue([{ id: 'job-1' }]);
+      prisma.jobReport.findFirst.mockResolvedValue(null);
       await service.remove('job-1', ownerId);
-
       const updateCall = prisma.job.update.mock.calls[0] as [
-        { data: { deletedAt: Date; status: JobStatus } },
+        {
+          where: { id: string; deletedAt: null };
+          data: { deletedAt: Date; closedAt: Date; status: JobStatus };
+        },
       ];
+      expect(updateCall[0].where).toEqual({ id: 'job-1', deletedAt: null });
       expect(updateCall[0].data.deletedAt).toBeDefined();
+      expect(updateCall[0].data.closedAt).toBeDefined();
       expect(updateCall[0].data.status).toBe(JobStatus.CLOSED);
     });
   });

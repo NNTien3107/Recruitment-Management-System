@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchPublicJobs } from '../api/jobs.api';
 import { ApplyJobModal, type ApplyJobTarget } from '../components/common/ApplyJobModal';
 import { ExpandableText } from '../components/common/ExpandableText';
+import { ReportJobModal } from '../components/common/ReportJobModal';
 import { AppLink } from '../components/Router';
 import {
   ArrowUpRightIcon,
@@ -19,6 +20,7 @@ import {
   SlidersIcon,
   XIcon,
 } from '../components/ui/Icons';
+import { toSafeHttpUrl } from '../utils/url';
 import { AuthContext } from '../features/auth/auth-context';
 import type {
   JobItem,
@@ -133,8 +135,35 @@ export function JobsSearchPage() {
 
   // Job đang được chọn trong Split-View (cột phải)
   const [selectedJobId, setSelectedJobId] = useState<string | null>(initialSelectedId);
+
+  // Đồng bộ lại state khi URL search params thay đổi (điều hướng / Back / Forward)
+  const searchParamsKey = searchParams.toString();
+  const [prevSearchParamsKey, setPrevSearchParamsKey] = useState(searchParamsKey);
+  if (searchParamsKey !== prevSearchParamsKey) {
+    const nextKeyword = searchParams.get('keyword') ?? '';
+    const nextSkills = searchParams.get('skills') ?? '';
+    const nextLocation = searchParams.get('location') ?? '';
+    const nextSelected = searchParams.get('selected');
+
+    setPrevSearchParamsKey(searchParamsKey);
+    setKeyword(nextKeyword);
+    setSkills(nextSkills);
+    setLocation(nextLocation);
+    if (nextSelected !== null) {
+      setSelectedJobId(nextSelected);
+    }
+    setAppliedFilters((prev) => ({
+      ...prev,
+      page: 1,
+      keyword: nextKeyword.trim() || undefined,
+      skills: nextSkills.trim() || undefined,
+      location: nextLocation.trim() || undefined,
+    }));
+  }
   const [applyModalJob, setApplyModalJob] = useState<ApplyJobTarget | null>(null);
   const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(() => new Set());
+  const [reportModalJob, setReportModalJob] = useState<{ id: string; title: string } | null>(null);
+  const [reportedJobIds, setReportedJobIds] = useState<Set<string>>(() => new Set());
   const [applyFeedback, setApplyFeedback] = useState<{
     jobId: string;
     type: 'success' | 'error';
@@ -838,6 +867,18 @@ export function JobsSearchPage() {
                       <ExternalLinkIcon size={15} />
                       <span>Mở trang</span>
                     </AppLink>
+                    {auth?.user?.role === 'CANDIDATE' && (
+                      <button
+                        type="button"
+                        disabled={reportedJobIds.has(selectedJob.id)}
+                        onClick={() =>
+                          setReportModalJob({ id: selectedJob.id, title: selectedJob.title })
+                        }
+                        className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {reportedJobIds.has(selectedJob.id) ? 'Đã báo cáo' : 'Báo cáo'}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1023,10 +1064,10 @@ export function JobsSearchPage() {
                       </AppLink>
                     </div>
 
-                    {selectedJob.company.website && (
+                    {selectedJob.company.website && toSafeHttpUrl(selectedJob.company.website) && (
                       <div className="mt-3 border-t border-slate-100 pt-3">
                         <a
-                          href={selectedJob.company.website}
+                          href={toSafeHttpUrl(selectedJob.company.website)!}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950"
@@ -1059,6 +1100,32 @@ export function JobsSearchPage() {
             type: 'success',
             text: 'Đã nộp hồ sơ ứng tuyển thành công!',
           });
+        }}
+      />
+      <ReportJobModal
+        isOpen={!!reportModalJob}
+        job={reportModalJob}
+        onClose={() => setReportModalJob(null)}
+        onSuccess={(reportedJobId) => {
+          setReportedJobIds((prev) => {
+            const next = new Set(prev);
+            next.add(reportedJobId);
+            return next;
+          });
+          setApplyFeedback({
+            jobId: reportedJobId,
+            type: 'success',
+            text: 'Cảm ơn bạn đã báo cáo tin tuyển dụng. Quản trị viên sẽ xem xét sớm nhất.',
+          });
+          setReportModalJob(null);
+        }}
+        onAlreadyReported={(reportedJobId) => {
+          setReportedJobIds((prev) => {
+            const next = new Set(prev);
+            next.add(reportedJobId);
+            return next;
+          });
+          setReportModalJob(null);
         }}
       />
     </div>

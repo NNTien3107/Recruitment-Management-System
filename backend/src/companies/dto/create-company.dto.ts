@@ -6,6 +6,7 @@ import {
   IsString,
   IsUUID,
   IsUrl,
+  Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
@@ -40,14 +41,20 @@ export class CreateCompanyDto {
   })
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
-  @IsUrl({}, { message: 'Website phải là một URL hợp lệ' })
+  @IsUrl(
+    { require_protocol: true, protocols: ['http', 'https'] },
+    { message: 'Website phải là URL http:// hoặc https:// hợp lệ' },
+  )
   @MaxLength(255)
   website?: string;
 
-  @ApiPropertyOptional({ description: 'URL logo công ty (từ StorageService)' })
+  @ApiPropertyOptional({ description: 'URL logo công ty (từ StorageService hoặc http/https)' })
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   @IsString()
+  @Matches(/^(https?:\/\/.+|\/api\/companies\/logos\/[a-zA-Z0-9._-]+)$/, {
+    message: 'Logo phải là URL http(s):// hoặc đường dẫn logo nội bộ hợp lệ',
+  })
   @MaxLength(500)
   logoUrl?: string;
 

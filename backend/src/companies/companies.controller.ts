@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Role } from '@prisma/client';
 import type { Response } from 'express';
 import { Auth } from '../auth/decorators/auth.decorator';
@@ -46,6 +47,7 @@ export class CompaniesController {
 
   @Post('logo')
   @Auth(Role.RECRUITER, Role.ADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({ summary: 'Tải lên ảnh logo công ty (PNG/JPEG/WebP/GIF <= 2MB)' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -89,7 +91,10 @@ export class CompaniesController {
   @Get('my-company')
   @Auth(Role.RECRUITER, Role.ADMIN)
   @ApiOperation({ summary: 'Lấy thông tin công ty của recruiter hiện tại' })
-  findMyCompany(@CurrentUser() user: AuthUser, @Query('ownerId') ownerId?: string) {
+  findMyCompany(
+    @CurrentUser() user: AuthUser,
+    @Query('ownerId', new ParseUUIDPipe({ optional: true })) ownerId?: string,
+  ) {
     const targetOwnerId = user.role === Role.ADMIN && ownerId ? ownerId : user.id;
     return this.companiesService.findByOwnerId(targetOwnerId);
   }

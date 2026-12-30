@@ -114,6 +114,23 @@ describe('RecruiterInterviewsPage', () => {
     expect(cancelInterview).toHaveBeenCalledWith('application-id', 'interview-id');
   });
 
+  it('allows editing but not creating when the application is offered', async () => {
+    schedule = [{ id: 'meeting', scheduledAt, location: 'Văn phòng', cancelledAt: null }];
+    await openApplication('OFFERED');
+    expect(await screen.findByRole('button', { name: 'Đổi lịch' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Tạo lịch' })).not.toBeInTheDocument();
+  });
+
+  it('hides edit and cancel for a past interview', async () => {
+    schedule = [
+      { id: 'past', scheduledAt: '2020-01-01T00:00:00Z', location: 'Phòng cũ', cancelledAt: null },
+    ];
+    await openApplication();
+    expect(await screen.findByText('Phòng cũ')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Đổi lịch' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hủy lịch' })).not.toBeInTheDocument();
+  });
+
   it('keeps existing schedules visible when an application is ineligible', async () => {
     schedule = [{ id: 'interview-id', scheduledAt, location: 'Văn phòng', cancelledAt: null }];
     await openApplication('REJECTED');

@@ -54,19 +54,27 @@ export function HomePage() {
   const [latestJobs, setLatestJobs] = useState<JobItem[]>([]);
   const [totalJobs, setTotalJobs] = useState<number | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const loadLatest = async () => {
       setLoading(true);
+      setLoadError(null);
       try {
         const res = await fetchPublicJobs({ page: 1, pageSize: 6, sort: 'newest' });
         if (!cancelled) {
           setLatestJobs(res.data);
           setTotalJobs(res.meta.total);
         }
-      } catch {
-        // Giữ trạng thái rỗng nhẹ nhàng nếu backend tạm chưa sẵn sàng
+      } catch (err) {
+        if (!cancelled) {
+          setLoadError(
+            err instanceof Error
+              ? err.message
+              : 'Không thể tải danh sách việc làm mới nhất. Vui lòng thử lại sau.',
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -215,6 +223,16 @@ export function HomePage() {
 
         {loading ? (
           <LatestJobsSkeleton />
+        ) : loadError ? (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-8 text-center">
+            <p className="text-sm font-medium text-red-700">{loadError}</p>
+            <Link
+              to="/jobs"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white no-underline hover:bg-slate-800 hover:no-underline"
+            >
+              Mở trang tìm kiếm việc làm
+            </Link>
+          </div>
         ) : latestJobs.length === 0 ? (
           <div className="rounded-xl border border-slate-200 bg-white px-6 py-12 text-center">
             <p className="text-sm font-medium text-slate-700">

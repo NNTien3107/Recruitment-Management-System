@@ -68,7 +68,7 @@ export class InterviewsService {
     const interviews = await tx.interview.updateManyAndReturn({
       where: { applicationId, scheduledAt: { gt: cancelledAt }, cancelledAt: null },
       data: { cancelledAt },
-      select: { scheduledAt: true, location: true },
+      select: { id: true, updatedAt: true, scheduledAt: true, location: true },
     });
 
     for (const interview of interviews) {
@@ -87,10 +87,15 @@ export class InterviewsService {
       const application = await this.findOwnedApplication(tx, applicationId, recruiterId);
       if (
         application.status === ApplicationStatus.APPLIED ||
+        application.status === ApplicationStatus.OFFERED ||
         isTerminalStatus(application.status)
       ) {
-        throw new ConflictException('Chỉ đặt lịch cho hồ sơ đang được xem xét và chưa kết thúc');
+        throw new ConflictException(
+          'Chỉ đặt lịch cho hồ sơ đang được xem xét (REVIEWING/INTERVIEW_SCHEDULED)',
+        );
       }
+
+      await this.ensureSlotAvailable(tx, applicationId, scheduledAt);
 
       const interview = await tx.interview.create({
         data: { applicationId, scheduledAt, location: dto.location },
@@ -112,6 +117,9 @@ export class InterviewsService {
       if (current.cancelledAt || isTerminalStatus(application.status)) {
         throw new ConflictException('Không thể đổi lịch đã hủy hoặc lịch của hồ sơ đã kết thúc');
       }
+      if (current.scheduledAt.getTime() <= Date.now()) {
+        throw new ConflictException('Không thể đổi lịch phỏng vấn đã diễn ra trong quá khứ');
+      }
       const scheduledAt = this.futureTime(dto.scheduledAt);
       if (
         current.scheduledAt.getTime() === scheduledAt.getTime() &&
@@ -119,6 +127,7 @@ export class InterviewsService {
       ) {
         return current;
       }
+      await this.ensureSlotAvailable(tx, applicationId, scheduledAt, id);
       const interview = await tx.interview.update({
         where: { id },
         data: { scheduledAt, location: dto.location },
@@ -138,6 +147,9 @@ export class InterviewsService {
       const application = await this.findOwnedApplication(tx, applicationId, recruiterId);
       const current = await this.findInterview(tx, applicationId, id);
       if (current.cancelledAt) return current;
+      if (current.scheduledAt.getTime() <= Date.now()) {
+        throw new ConflictException('Không thể hủy lịch phỏng vấn đã diễn ra trong quá khứ');
+      }
 
       const interview = await tx.interview.update({
         where: { id },
@@ -151,6 +163,32 @@ export class InterviewsService {
       );
       return interview;
     });
+  }
+
+  private async ensureSlotAvailable(
+    tx: Prisma.TransactionClient,
+    applicationId: string,
+    scheduledAt: Date,
+    excludeId?: string,
+  ) {
+    const oneHourMs = 60 * 60 * 1000;
+    const conflicting = await tx.interview.findFirst({
+      where: {
+        applicationId,
+        ...(excludeId && { id: { not: excludeId } }),
+        cancelledAt: null,
+        scheduledAt: {
+          gt: new Date(scheduledAt.getTime() - oneHourMs),
+          lt: new Date(scheduledAt.getTime() + oneHourMs),
+        },
+      },
+      select: { id: true },
+    });
+    if (conflicting) {
+      throw new ConflictException(
+        'Hồ sơ này đã có lịch phỏng vấn khác trong vòng 60 phút quanh thời điểm đã chọn',
+      );
+    }
   }
 
   private async findOwnedApplication(
@@ -187,9 +225,14 @@ export class InterviewsService {
     return date;
   }
 
-  private payload(interview: Pick<Interview, 'scheduledAt' | 'location'>, jobTitle: string) {
+  private payload(
+    interview: Pick<Interview, 'id' | 'updatedAt' | 'scheduledAt' | 'location'>,
+    jobTitle: string,
+  ) {
     return {
       jobTitle,
+      interviewId: interview.id,
+      interviewUpdatedAt: interview.updatedAt.toISOString(),
       scheduledAt: interview.scheduledAt.toISOString(),
       location: interview.location,
     };

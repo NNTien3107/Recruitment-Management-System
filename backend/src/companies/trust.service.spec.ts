@@ -15,7 +15,7 @@ describe('TrustService (BR-11)', () => {
   const prisma = {
     company: {
       findUnique: jest.fn(),
-      update: jest.fn(),
+      updateMany: jest.fn(),
     },
     job: {
       count: jest.fn(),
@@ -57,6 +57,7 @@ describe('TrustService (BR-11)', () => {
       where: {
         companyId: 'comp-1',
         deletedAt: null,
+        hiddenByReportsAt: null,
         approvalSource: ApprovalSource.ADMIN,
         status: { in: [JobStatus.APPROVED, JobStatus.CLOSED] },
       },
@@ -77,7 +78,7 @@ describe('TrustService (BR-11)', () => {
     const result = await service.evaluate('comp-1');
 
     expect(result).toEqual({ granted: false, cleanJobCount: 2 });
-    expect(prisma.company.update).not.toHaveBeenCalled();
+    expect(prisma.company.updateMany).not.toHaveBeenCalled();
     expect(notifications.notify).not.toHaveBeenCalled();
   });
 
@@ -91,13 +92,18 @@ describe('TrustService (BR-11)', () => {
       violationCount: 0,
     });
     prisma.job.count.mockResolvedValue(3);
-    prisma.company.update.mockResolvedValue({ id: 'comp-1', isTrusted: true });
+    prisma.company.updateMany.mockResolvedValue({ count: 1 });
 
     const result = await service.evaluate('comp-1');
 
     expect(result).toEqual({ granted: true, cleanJobCount: 3 });
-    expect(prisma.company.update).toHaveBeenCalledWith({
-      where: { id: 'comp-1' },
+    expect(prisma.company.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'comp-1',
+        isTrusted: false,
+        trustLocked: false,
+        violationCount: 0,
+      },
       data: {
         isTrusted: true,
         trustedAt: expect.any(Date) as Date,
@@ -125,7 +131,7 @@ describe('TrustService (BR-11)', () => {
 
     expect(result).toEqual({ granted: false, cleanJobCount: 0 });
     expect(prisma.job.count).not.toHaveBeenCalled();
-    expect(prisma.company.update).not.toHaveBeenCalled();
+    expect(prisma.company.updateMany).not.toHaveBeenCalled();
   });
 
   it('không tự cấp tin cậy khi công ty bị khóa tin cậy (trustLocked = true)', async () => {
@@ -142,7 +148,7 @@ describe('TrustService (BR-11)', () => {
 
     expect(result).toEqual({ granted: false, cleanJobCount: 0 });
     expect(prisma.job.count).not.toHaveBeenCalled();
-    expect(prisma.company.update).not.toHaveBeenCalled();
+    expect(prisma.company.updateMany).not.toHaveBeenCalled();
   });
 
   it('bỏ qua nếu công ty đã là Công ty tin cậy', async () => {

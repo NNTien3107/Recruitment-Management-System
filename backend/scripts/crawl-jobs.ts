@@ -19,7 +19,8 @@ function parseSourcesArg(): CrawlSource[] {
 
 async function main() {
   const limitArg = process.argv.find((arg) => arg.startsWith('--limit='));
-  const targetLimit = limitArg ? Math.max(1, Number(limitArg.split('=')[1]) || 500) : 500;
+  const parsedLimit = limitArg ? Number(limitArg.split('=')[1]) : NaN;
+  const targetLimit = Number.isFinite(parsedLimit) ? Math.max(0, parsedLimit) : 500;
   const shouldClean = process.argv.includes('--clean');
   const isDryRun = process.argv.includes('--dry-run');
   const sources = parseSourcesArg();

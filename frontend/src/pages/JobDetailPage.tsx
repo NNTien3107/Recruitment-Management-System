@@ -13,6 +13,7 @@ import {
   MapPinIcon,
 } from '../components/ui/Icons';
 import { AuthContext } from '../features/auth/auth-context';
+import { toSafeHttpUrl } from '../utils/url';
 import type { JobItem } from '../types/models';
 import { formatDate, formatSalary, JOB_LEVEL_LABELS, JOB_TYPE_LABELS } from '../utils/formatters';
 
@@ -46,6 +47,9 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
   const currentFeedback = applyFeedback?.jobId === jobId ? applyFeedback : null;
 
   useEffect(() => {
+    if (!jobId) {
+      return;
+    }
     let cancelled = false;
     const loadJob = async () => {
       setLoading(true);
@@ -67,6 +71,14 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
       cancelled = true;
     };
   }, [jobId]);
+
+  if (!jobId) {
+    return (
+      <div className="rms-container rms-page-section">
+        <div className="rms-alert rms-alert-error">Mã tin tuyển dụng không hợp lệ.</div>
+      </div>
+    );
+  }
 
   const handleApplyClick = () => {
     if (hasApplied) return;
@@ -350,11 +362,11 @@ export function JobDetailPage({ jobId: propJobId }: JobDetailPageProps) {
                     <dd>{company.address}</dd>
                   </div>
                 )}
-                {company.website && (
+                {company.website && toSafeHttpUrl(company.website) && (
                   <div className="rms-info-item">
                     <dt>Website:</dt>
                     <dd>
-                      <a href={company.website} target="_blank" rel="noreferrer">
+                      <a href={toSafeHttpUrl(company.website)!} target="_blank" rel="noreferrer">
                         {company.website}
                       </a>
                     </dd>

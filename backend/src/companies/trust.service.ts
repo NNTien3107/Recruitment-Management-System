@@ -32,6 +32,7 @@ export class TrustService {
       where: {
         companyId,
         deletedAt: null,
+        hiddenByReportsAt: null,
         approvalSource: ApprovalSource.ADMIN,
         status: { in: [JobStatus.APPROVED, JobStatus.CLOSED] },
       },
@@ -54,6 +55,7 @@ export class TrustService {
       where: {
         companyId: { in: companyIds },
         deletedAt: null,
+        hiddenByReportsAt: null,
         approvalSource: ApprovalSource.ADMIN,
         status: { in: [JobStatus.APPROVED, JobStatus.CLOSED] },
       },
@@ -92,13 +94,22 @@ export class TrustService {
       return { granted: false, cleanJobCount };
     }
 
-    await db.company.update({
-      where: { id: companyId },
+    const updated = await db.company.updateMany({
+      where: {
+        id: companyId,
+        isTrusted: false,
+        trustLocked: false,
+        violationCount: 0,
+      },
       data: {
         isTrusted: true,
         trustedAt: new Date(),
       },
     });
+
+    if (updated.count === 0) {
+      return { granted: false, cleanJobCount };
+    }
 
     await this.notifications.notify(
       company.ownerId,

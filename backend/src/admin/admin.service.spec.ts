@@ -32,13 +32,17 @@ describe('AdminService', () => {
       findMany: jest.fn(),
       count: jest.fn(),
       findUnique: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
     job: {
       findMany: jest.fn(),
       count: jest.fn(),
       findFirst: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
     company: {
       findMany: jest.fn(),
@@ -98,7 +102,9 @@ describe('AdminService', () => {
     });
     expect(prisma.user.count).toHaveBeenCalledWith();
     expect(prisma.job.count).toHaveBeenCalledWith({ where: { deletedAt: null } });
-    expect(prisma.application.count).toHaveBeenCalledWith();
+    expect(prisma.application.count).toHaveBeenCalledWith({
+      where: { job: { deletedAt: null } },
+    });
   });
 
   describe('findAllUsers (UC21, FR-31)', () => {
@@ -192,7 +198,8 @@ describe('AdminService', () => {
         role: Role.RECRUITER,
         isLocked: false,
       });
-      prisma.user.update.mockResolvedValue({
+      prisma.user.updateMany.mockResolvedValue({ count: 1 });
+      prisma.user.findUniqueOrThrow.mockResolvedValue({
         id: 'user-1',
         email: 'user1@test.com',
         role: Role.RECRUITER,
@@ -200,17 +207,21 @@ describe('AdminService', () => {
       });
       authService.revokeAllUserTokens.mockResolvedValue(undefined);
 
-      const result = await service.lockUser('user-1');
+      const result = await service.lockUser('user-1', 'admin-1');
 
       expect(result.isLocked).toBe(true);
-      expect(prisma.user.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'user-1' },
-          data: { isLocked: true },
-        }),
-      );
+      expect(prisma.user.updateMany).toHaveBeenCalledWith({
+        where: { id: 'user-1', isLocked: false, role: { not: Role.ADMIN } },
+        data: { isLocked: true },
+      });
       expect(authService.revokeAllUserTokens).toHaveBeenCalledTimes(1);
       expect(authService.revokeAllUserTokens).toHaveBeenCalledWith('user-1', prisma);
+      expect(audit.log).toHaveBeenCalledWith({
+        action: AuditAction.USER_LOCKED,
+        actorId: 'admin-1',
+        entityType: 'User',
+        entityId: 'user-1',
+      });
     });
   });
 
@@ -240,22 +251,27 @@ describe('AdminService', () => {
         role: Role.CANDIDATE,
         isLocked: true,
       });
-      prisma.user.update.mockResolvedValue({
+      prisma.user.updateMany.mockResolvedValue({ count: 1 });
+      prisma.user.findUniqueOrThrow.mockResolvedValue({
         id: 'user-1',
         email: 'user1@test.com',
         role: Role.CANDIDATE,
         isLocked: false,
       });
 
-      const result = await service.unlockUser('user-1');
+      const result = await service.unlockUser('user-1', 'admin-1');
 
       expect(result.isLocked).toBe(false);
-      expect(prisma.user.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'user-1' },
-          data: { isLocked: false },
-        }),
-      );
+      expect(prisma.user.updateMany).toHaveBeenCalledWith({
+        where: { id: 'user-1', isLocked: true },
+        data: { isLocked: false },
+      });
+      expect(audit.log).toHaveBeenCalledWith({
+        action: AuditAction.USER_UNLOCKED,
+        actorId: 'admin-1',
+        entityType: 'User',
+        entityId: 'user-1',
+      });
     });
   });
 
@@ -309,6 +325,25 @@ describe('AdminService', () => {
       });
     });
   });
+
+  it.each(['approve', 'reject'])(
+    'blocks ordinary %s for an automatically hidden job',
+    async (action) => {
+      prisma.job.findFirst.mockResolvedValue({
+        id: 'job-1',
+        status: JobStatus.PENDING,
+        hiddenByReportsAt: new Date(),
+        _count: { reports: 3 },
+      });
+      const result =
+        action === 'approve'
+          ? service.approveJob('job-1')
+          : service.rejectJob('job-1', { reason: 'Reported content' });
+      await expect(result).rejects.toMatchObject({ status: 409 });
+      expect(prisma.job.update).not.toHaveBeenCalled();
+      expect(trustService.evaluate).not.toHaveBeenCalled();
+    },
+  );
 
   describe('approveJob (UC23, FR-33, BR-11)', () => {
     it('báo lỗi 404 khi tin không tồn tại', async () => {
@@ -451,10 +486,16 @@ describe('AdminService', () => {
       prisma.$transaction.mockImplementation(
         async (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
       );
-      prisma.job.update.mockResolvedValue({
+      prisma.job.updateMany.mockResolvedValue({ count: 1 });
+      prisma.job.findUniqueOrThrow.mockResolvedValue({
         id: 'job-1',
         status: JobStatus.REJECTED,
         rejectReason: takedownDto.reason,
+      });
+      prisma.company.findUnique.mockResolvedValue({
+        name: 'Acme',
+        ownerId: 'rec-1',
+        isTrusted: true,
       });
 
       const result = await service.takedownJob('job-1', takedownDto, 'admin-1');
